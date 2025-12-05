@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X, LogIn, LogOut, FileArchive } from 'lucide-react';
+import { Download, FileText, Image as ImageIcon, Sparkles, Upload, X, LogIn, LogOut } from 'lucide-react';
 import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
@@ -21,10 +21,9 @@ import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { loadFont } from '@/lib/fonts';
 import { useAuth, useFirestore, useUser } from '@/firebase';
 import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { addDoc, collection, serverTimestamp, query, getDocs, deleteDoc, doc } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, query, getDocs, deleteDoc, doc, Timestamp } from 'firebase/firestore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ProjectList } from './project-list';
-import JSZip from 'jszip';
 
 type Step = "template" | "data" | "design" | "generate" | "projects";
 
@@ -33,7 +32,6 @@ export function MainPage() {
   const [template, setTemplate] = useState<{ url: string; file: File; width: number; height: number } | null>(null);
   const [csvData, setCsvData] = useState<Record<string, string>[]>([]);
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvFile, setCsvFile] = useState<File | null>(null);
   const [fields, setFields] = useState<TextField[]>([]);
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -45,7 +43,7 @@ export function MainPage() {
   
   const auth = useAuth();
   const firestore = useFirestore();
-  const { user, loading: userLoading } = useUser();
+  const { user, isUserLoading } = useUser();
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
 
@@ -60,15 +58,20 @@ export function MainPage() {
       setProjects([]);
       setIsLoadingProjects(false);
       return;
-    };
+    }
     setIsLoadingProjects(true);
     try {
       const projectsRef = collection(firestore, `users/${user.uid}/projects`);
       const q = query(projectsRef);
       const querySnapshot = await getDocs(q);
       const userProjects: Project[] = [];
-      querySnapshot.forEach(doc => {
-          userProjects.push({ id: doc.id, ...doc.data() } as Project)
+      querySnapshot.forEach(docSnap => {
+        const data = docSnap.data();
+        userProjects.push({ 
+          id: docSnap.id, 
+          ...data,
+          createdAt: data.createdAt as Timestamp,
+        } as Project)
       });
       setProjects(userProjects.sort((a, b) => {
         if (a.createdAt?.toMillis && b.createdAt?.toMillis) {
@@ -85,19 +88,19 @@ export function MainPage() {
   }, [user, firestore, toast]);
 
   useEffect(() => {
-    if(user && !userLoading) {
+    if(user && !isUserLoading) {
       fetchProjects();
-    } else if (!user && !userLoading) {
+    } else if (!user && !isUserLoading) {
       setProjects([]);
       setIsLoadingProjects(false);
     }
-  }, [user, userLoading, fetchProjects]);
+  }, [user, isUserLoading, fetchProjects]);
   
   const handleLogin = async () => {
     if (!auth) {
         toast({ variant: "destructive", title: "Authentication service not ready."});
         return;
-    };
+    }
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
@@ -118,6 +121,7 @@ export function MainPage() {
     try {
       await signOut(auth);
       toast({ title: 'Signed Out', description: 'You have been successfully signed out.' });
+      resetProject();
       setStep("template");
     } catch (error: any) {
       console.error("Sign out error: ", error);
@@ -144,7 +148,6 @@ export function MainPage() {
 
   const handleCsvUpload = (file: File) => {
     if (file && (file.type === 'text/csv' || file.name.endsWith('.csv'))) {
-      setCsvFile(file);
       Papa.parse<Record<string, string>>(file, {
         header: true,
         skipEmptyLines: true,
@@ -205,7 +208,6 @@ export function MainPage() {
     setTemplate(null);
     setCsvData([]);
     setCsvHeaders([]);
-    setCsvFile(null);
     setFields([]);
     setActiveFieldId(null);
     setPreviewIndex(0);
@@ -217,7 +219,6 @@ export function MainPage() {
     templateUrl: string,
     dataRow: Record<string, string>,
     localFields: TextField[],
-    format: 'png' | 'jpeg' | 'pdf',
     dimensions: {width: number, height: number}
   ): Promise<Blob | null> => {
       const canvas = document.createElement('canvas');
@@ -227,11 +228,9 @@ export function MainPage() {
       canvas.width = dimensions.width;
       canvas.height = dimensions.height;
   
-      // Load all fonts first
       const uniqueFonts = [...new Set(localFields.map(f => f.fontFamily))];
       await Promise.all(uniqueFonts.map(font => loadFont(font)));
   
-      // Load template image
       const templateImage = new window.Image();
       templateImage.crossOrigin = "anonymous";
       templateImage.src = templateUrl;
@@ -242,7 +241,6 @@ export function MainPage() {
   
       ctx.drawImage(templateImage, 0, 0, canvas.width, canvas.height);
   
-      // Draw text fields
       for (const field of localFields) {
         const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
         ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
@@ -272,7 +270,7 @@ export function MainPage() {
         ctx.fillText(line.trim(), x, currentY);
       }
   
-    if (format === 'pdf') {
+    if (outputFormat === 'pdf') {
         const pdf = new jsPDF({
             orientation: dimensions.width > dimensions.height ? 'l' : 'p',
             unit: 'px',
@@ -281,9 +279,9 @@ export function MainPage() {
         pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, dimensions.width, dimensions.height);
         return pdf.output('blob');
     } else {
-        return new Promise(resolve => canvas.toBlob(resolve, `image/${format}`, 0.95));
+        return new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.95));
     }
-  }, []);
+  }, [outputFormat]);
 
   const blobToDataURL = (blob: Blob): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -313,7 +311,7 @@ export function MainPage() {
     for (let i = 0; i < total; i++) {
         const row = csvData[i];
         try {
-            const blob = await generateSingleCertificate(template.url, row, fields, outputFormat, {width: template.width, height: template.height});
+            const blob = await generateSingleCertificate(template.url, row, fields, {width: template.width, height: template.height});
             if (blob) {
                 const dataUrl = await blobToDataURL(blob);
                 const projectName = projectNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
@@ -330,7 +328,7 @@ export function MainPage() {
             setGenerationProgress(((i + 1) / total) * 100);
         } catch (err: any) {
             toast({ variant: "destructive", title: `Error on row ${i+1}`, description: err.message });
-            break; // Stop on first error
+            break; 
         }
     }
     
@@ -369,7 +367,7 @@ export function MainPage() {
     } else {
         if (targetStep === 'projects' && !user) {
             toast({ title: 'Authentication Required', description: 'Please sign in to view your projects.'});
-        } else {
+        } else if (targetStep !== 'template') {
             toast({ title: 'Complete Previous Steps', description: 'Please complete the previous steps to continue.'});
         }
     }
@@ -433,6 +431,7 @@ export function MainPage() {
                     Generate & Save {csvData.length} Certificates
                 </Button>
             )}
+            {!user && <p className="text-sm text-center text-destructive">Please sign in to generate and save projects.</p>}
         </CardContent>
     </Card>
   );
@@ -451,7 +450,7 @@ export function MainPage() {
                     New Project
                 </Button>
             )}
-            {userLoading ? (
+            {isUserLoading ? (
                 <Button variant="outline" disabled>Loading...</Button>
             ) : user ? (
                 <Button variant="outline" onClick={handleLogout}><LogOut className="mr-2 h-4 w-4" /> Sign Out</Button>
@@ -463,9 +462,9 @@ export function MainPage() {
 
       <main className="flex-1 p-4 md:p-6 flex flex-col">
         <div className="w-full max-w-7xl mx-auto">
-            <Tabs value={step} onValueChange={(v) => handleStepClick(v as Step)}>
-                <div className="flex justify-between items-center mb-6">
-                    <TabsList className="grid grid-cols-4">
+            <Tabs value={step} onValueChange={(v) => handleStepClick(v as Step)} className="flex flex-col">
+                <div className="flex justify-between items-center mb-6 flex-wrap gap-4">
+                    <TabsList>
                         <TabsTrigger value="template" disabled={!canGoToStep("template")}>Template</TabsTrigger>
                         <TabsTrigger value="data" disabled={!canGoToStep("data")}>Data</TabsTrigger>
                         <TabsTrigger value="design" disabled={!canGoToStep("design")}>Design</TabsTrigger>
@@ -556,3 +555,5 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+
+    

@@ -1,3 +1,4 @@
+
 export const firebaseConfig = {
   "projectId": "studio-1793499842-55ba6",
   "appId": "1:830151189284:web:7e5923fb42eb1c8fa6c9b1",
@@ -6,3 +7,5 @@ export const firebaseConfig = {
   "measurementId": "",
   "messagingSenderId": "830151189284"
 };
+
+    

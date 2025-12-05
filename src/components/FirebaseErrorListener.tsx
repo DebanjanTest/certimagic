@@ -1,39 +1,35 @@
+
 'use client';
 
-import { useState, useEffect } from 'react';
-import { errorEmitter } from '@/firebase/error-emitter';
-import { FirestorePermissionError } from '@/firebase/errors';
+import { useEffect } from 'react';
+import { errorEmitter, AppEvents } from '@/firebase/error-emitter';
 
-/**
- * An invisible component that listens for globally emitted 'permission-error' events.
- * It throws any received error to be caught by Next.js's global-error.tsx.
- */
+// A simple error logger for now. Next.js error overlay will catch thrown errors.
+function handleError(error: any) {
+    console.error("A Firebase permission error was globally caught:", error);
+}
+
 export function FirebaseErrorListener() {
-  // Use the specific error type for the state for type safety.
-  const [error, setError] = useState<FirestorePermissionError | null>(null);
-
   useEffect(() => {
-    // The callback now expects a strongly-typed error, matching the event payload.
-    const handleError = (error: FirestorePermissionError) => {
-      // Set error in state to trigger a re-render.
-      setError(error);
+    // The type argument ensures that 'error' is of type FirestorePermissionError
+    const callback: AppEvents['permission-error'] = (error) => {
+      // In development, throwing the error makes it visible in the Next.js overlay
+      if (process.env.NODE_ENV === 'development') {
+        throw error;
+      } else {
+        // In production, you might want to log to a service instead
+        handleError(error);
+      }
     };
 
-    // The typed emitter will enforce that the callback for 'permission-error'
-    // matches the expected payload type (FirestorePermissionError).
-    errorEmitter.on('permission-error', handleError);
+    errorEmitter.on('permission-error', callback);
 
-    // Unsubscribe on unmount to prevent memory leaks.
     return () => {
-      errorEmitter.off('permission-error', handleError);
+      errorEmitter.off('permission-error', callback);
     };
   }, []);
 
-  // On re-render, if an error exists in state, throw it.
-  if (error) {
-    throw error;
-  }
-
-  // This component renders nothing.
-  return null;
+  return null; // This component does not render anything
 }
+
+    

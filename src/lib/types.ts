@@ -1,4 +1,6 @@
 
+import type { Timestamp } from 'firebase/firestore';
+
 export type TextField = {
   id: string;
   x: number;
@@ -18,7 +20,7 @@ export type Project = {
   name: string;
   format: 'png' | 'jpeg' | 'pdf';
   dataUrl: string;
-  createdAt: any; // Firestore ServerTimestamp
+  createdAt: Timestamp; 
 }
 
     

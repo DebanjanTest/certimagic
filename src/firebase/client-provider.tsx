@@ -1,14 +1,15 @@
+
 'use client';
 
 import React, { type ReactNode } from 'react';
 import { FirebaseProvider } from '@/firebase/provider';
 import { firebaseApp, auth, firestore } from '@/firebase';
+import { FirebaseErrorListener } from '@/components/FirebaseErrorListener';
 
 interface FirebaseClientProviderProps {
   children: ReactNode;
 }
 
-// This component ensures Firebase services are ready and provides them to the app.
 export function FirebaseClientProvider({ children }: FirebaseClientProviderProps) {
   return (
     <FirebaseProvider
@@ -16,7 +17,10 @@ export function FirebaseClientProvider({ children }: FirebaseClientProviderProps
       auth={auth}
       firestore={firestore}
     >
+      <FirebaseErrorListener />
       {children}
     </FirebaseProvider>
   );
 }
+
+    

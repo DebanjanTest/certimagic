@@ -1,3 +1,4 @@
+
 'use client';
 
 import { Button } from '@/components/ui/button';
@@ -116,7 +117,12 @@ function ProjectSkeleton() {
                     <Skeleton className="h-3 w-[150px]"/>
                 </div>
             </div>
-            <Skeleton className="h-9 w-28"/>
+            <div className="flex items-center gap-2">
+                <Skeleton className="h-9 w-28"/>
+                <Skeleton className="h-9 w-24"/>
+            </div>
         </div>
     )
 }
+
+    
