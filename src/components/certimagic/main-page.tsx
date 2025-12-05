@@ -3,7 +3,7 @@
 
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
-import type { TextField, Project } from '@/lib/types';
+import type { TextField } from '@/lib/types';
 import { Logo } from '@/components/icons/logo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,16 +16,13 @@ import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
 import jsPDF from 'jspdf';
+import JSZip from 'jszip';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { loadFont } from '@/lib/fonts';
-import { useAuth, useFirestore, useUser } from '@/firebase';
-import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { addDoc, collection, serverTimestamp, query, getDocs, deleteDoc, doc, Timestamp } from 'firebase/firestore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ProjectList } from './project-list';
 
-type Step = "template" | "data" | "design" | "generate" | "projects";
+type Step = "template" | "data" | "design" | "generate";
 
 export function MainPage() {
   const [step, setStep] = useState<Step>("template");
@@ -36,16 +33,10 @@ export function MainPage() {
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [outputFormat, setOutputFormat] = useState<'png' | 'jpeg' | 'pdf'>('png');
-  const [projectNameTemplate, setProjectNameTemplate] = useState('{name}-certificate');
+  const [fileNameTemplate, setFileNameTemplate] = useState('{name}-certificate');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState(0);
   const { toast } = useToast();
-  
-  const auth = useAuth();
-  const firestore = useFirestore();
-  const { user, isUserLoading } = useUser();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [isLoadingProjects, setIsLoadingProjects] = useState(true);
 
   const placeholderImage = PlaceHolderImages.find(p => p.id === 'cert-template-1');
 
@@ -53,82 +44,6 @@ export function MainPage() {
     loadFont('Inter');
   }, [])
   
-  const fetchProjects = useCallback(async () => {
-    if (!user || !firestore) {
-      setProjects([]);
-      setIsLoadingProjects(false);
-      return;
-    }
-    setIsLoadingProjects(true);
-    try {
-      const projectsRef = collection(firestore, `users/${user.uid}/projects`);
-      const q = query(projectsRef);
-      const querySnapshot = await getDocs(q);
-      const userProjects: Project[] = [];
-      querySnapshot.forEach(docSnap => {
-        const data = docSnap.data();
-        userProjects.push({ 
-          id: docSnap.id, 
-          ...data,
-          createdAt: data.createdAt as Timestamp,
-        } as Project)
-      });
-      setProjects(userProjects.sort((a, b) => {
-        if (a.createdAt?.toMillis && b.createdAt?.toMillis) {
-          return b.createdAt.toMillis() - a.createdAt.toMillis();
-        }
-        return 0;
-      }));
-    } catch (error: any) {
-      console.error("Error fetching projects: ", error);
-      toast({ variant: 'destructive', title: 'Error', description: `Could not fetch your saved projects: ${error.message}` });
-    } finally {
-      setIsLoadingProjects(false);
-    }
-  }, [user, firestore, toast]);
-
-  useEffect(() => {
-    if(user && !isUserLoading) {
-      fetchProjects();
-    } else if (!user && !isUserLoading) {
-      setProjects([]);
-      setIsLoadingProjects(false);
-    }
-  }, [user, isUserLoading, fetchProjects]);
-  
-  const handleLogin = async () => {
-    if (!auth) {
-        toast({ variant: "destructive", title: "Authentication service not ready."});
-        return;
-    }
-    const provider = new GoogleAuthProvider();
-    try {
-      await signInWithPopup(auth, provider);
-      toast({ title: 'Success', description: 'You are now signed in.' });
-      setStep("template"); 
-    } catch (error: any) {
-      console.error("Authentication error: ", error);
-      toast({ 
-          variant: 'destructive', 
-          title: 'Authentication Failed', 
-          description: error.message || 'Could not sign in with Google.' 
-      });
-    }
-  };
-
-  const handleLogout = async () => {
-    if (!auth) return;
-    try {
-      await signOut(auth);
-      toast({ title: 'Signed Out', description: 'You have been successfully signed out.' });
-      resetProject();
-      setStep("template");
-    } catch (error: any) {
-      console.error("Sign out error: ", error);
-      toast({ variant: 'destructive', title: 'Error', description: error.message || 'Could not sign out.' });
-    }
-  };
-
   const handleTemplateUpload = (file: File) => {
     if (file && file.type.startsWith('image/')) {
       const url = URL.createObjectURL(file);
@@ -282,29 +197,16 @@ export function MainPage() {
         return new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.95));
     }
   }, [outputFormat]);
-
-  const blobToDataURL = (blob: Blob): Promise<string> => {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-    });
-  };
   
-  const handleGenerateAndSave = async () => {
-    if (!template || csvData.length === 0 || !firestore) {
+  const handleGenerateAndDownload = async () => {
+    if (!template || csvData.length === 0) {
       toast({ variant: "destructive", title: "Missing data", description: "Template and CSV data are required." });
       return;
     }
-    if (!user) {
-      toast({ variant: "destructive", title: "Not Logged In", description: "You must be logged in to save projects." });
-      return;
-    }
-  
+    
     setIsGenerating(true);
     setGenerationProgress(0);
-  
+    const zip = new JSZip();
     let successCount = 0;
     const total = csvData.length;
   
@@ -313,16 +215,8 @@ export function MainPage() {
         try {
             const blob = await generateSingleCertificate(template.url, row, fields, {width: template.width, height: template.height});
             if (blob) {
-                const dataUrl = await blobToDataURL(blob);
-                const projectName = projectNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
-                
-                await addDoc(collection(firestore, `users/${user.uid}/projects`), {
-                    userId: user.uid,
-                    name: projectName,
-                    format: outputFormat,
-                    dataUrl: dataUrl,
-                    createdAt: serverTimestamp()
-                });
+                const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
+                zip.file(`${fileName}.${outputFormat}`, blob);
                 successCount++;
             }
             setGenerationProgress(((i + 1) / total) * 100);
@@ -332,22 +226,21 @@ export function MainPage() {
         }
     }
     
-    setIsGenerating(false);
-    toast({ title: "Generation Complete!", description: `${successCount} of ${total} certificates have been saved to your projects.` });
-    await fetchProjects();
-    setStep("projects");
-  };
-
-  const handleDeleteProject = async (projectId: string) => {
-    if (!user || !firestore) return;
-    try {
-        await deleteDoc(doc(firestore, `users/${user.uid}/projects`, projectId));
-        toast({ title: "Project Deleted", description: "The project has been successfully removed."});
-        setProjects(prev => prev.filter(p => p.id !== projectId));
-    } catch (error: any) {
-        toast({ variant: "destructive", title: "Error", description: `Could not delete the project: ${error.message}`});
+    if (successCount > 0) {
+        zip.generateAsync({type:"blob"}).then(function(content) {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(content);
+            link.download = "certificates.zip";
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(link.href);
+            toast({ title: "Download started!", description: `${successCount} certificates are being downloaded.` });
+        });
     }
-  }
+
+    setIsGenerating(false);
+  };
 
   const canGoToStep = (targetStep: Step): boolean => {
     if (isGenerating) return false;
@@ -356,7 +249,6 @@ export function MainPage() {
         case "data": return !!template;
         case "design": return !!template && csvData.length > 0;
         case "generate": return !!template && csvData.length > 0;
-        case "projects": return !!user;
         default: return false;
     }
   }
@@ -365,11 +257,7 @@ export function MainPage() {
     if (canGoToStep(targetStep)) {
       setStep(targetStep);
     } else {
-        if (targetStep === 'projects' && !user) {
-            toast({ title: 'Authentication Required', description: 'Please sign in to view your projects.'});
-        } else if (targetStep !== 'template') {
-            toast({ title: 'Complete Previous Steps', description: 'Please complete the previous steps to continue.'});
-        }
+        toast({ title: 'Complete Previous Steps', description: 'Please complete the previous steps to continue.'});
     }
   }
 
@@ -389,8 +277,6 @@ export function MainPage() {
         );
       case "generate":
         return <GenerationStep />;
-      case "projects":
-        return <ProjectList projects={projects} isLoading={isLoadingProjects} reload={fetchProjects} onDelete={handleDeleteProject} />;
       default:
         return null;
     }
@@ -400,12 +286,12 @@ export function MainPage() {
     <Card className="max-w-2xl mx-auto animate-fade-in">
         <CardHeader>
             <CardTitle className="flex items-center gap-2"><Download className="w-6 h-6 text-primary"/>Finalize and Generate</CardTitle>
-            <CardDescription>Configure the output settings for your certificates. They will be saved to your projects.</CardDescription>
+            <CardDescription>Configure the output settings and generate your certificates. All files will be bundled into a single zip file.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
             <div className="space-y-2">
-                <Label htmlFor="fileName">Project Naming Convention</Label>
-                <Input id="fileName" value={projectNameTemplate} onChange={e => setProjectNameTemplate(e.target.value)} />
+                <Label htmlFor="fileName">File Naming Convention</Label>
+                <Input id="fileName" value={fileNameTemplate} onChange={e => setFileNameTemplate(e.target.value)} />
                 <p className="text-sm text-muted-foreground">Use column headers in curly braces, e.g., `{"{name}-certificate"}`.</p>
             </div>
             <div className="space-y-2">
@@ -421,17 +307,16 @@ export function MainPage() {
             </div>
             {isGenerating ? (
                 <div className="space-y-2">
-                    <Label>Generating & Saving...</Label>
+                    <Label>Generating...</Label>
                     <Progress value={generationProgress} />
                     <p className="text-sm text-center text-muted-foreground">{Math.round(generationProgress)}% Complete</p>
                 </div>
             ) : (
-                <Button onClick={handleGenerateAndSave} className="w-full" size="lg" disabled={isGenerating || !user}>
+                <Button onClick={handleGenerateAndDownload} className="w-full" size="lg" disabled={isGenerating}>
                     <Sparkles className="w-5 h-5 mr-2" />
-                    Generate & Save {csvData.length} Certificates
+                    Generate & Download {csvData.length} Certificates
                 </Button>
             )}
-            {!user && <p className="text-sm text-center text-destructive">Please sign in to generate and save projects.</p>}
         </CardContent>
     </Card>
   );
@@ -450,13 +335,6 @@ export function MainPage() {
                     New Project
                 </Button>
             )}
-            {isUserLoading ? (
-                <Button variant="outline" disabled>Loading...</Button>
-            ) : user ? (
-                <Button variant="outline" onClick={handleLogout}><LogOut className="mr-2 h-4 w-4" /> Sign Out</Button>
-            ) : (
-                <Button onClick={handleLogin}><LogIn className="mr-2 h-4 w-4" /> Sign in with Google</Button>
-            )}
         </div>
       </header>
 
@@ -470,11 +348,6 @@ export function MainPage() {
                         <TabsTrigger value="design" disabled={!canGoToStep("design")}>Design</TabsTrigger>
                         <TabsTrigger value="generate" disabled={!canGoToStep("generate")}>Generate</TabsTrigger>
                     </TabsList>
-                    {user && (
-                         <TabsList>
-                            <TabsTrigger value="projects" disabled={!canGoToStep("projects")}>My Projects</TabsTrigger>
-                         </TabsList>
-                    )}
                 </div>
                 <TabsContent value={step} className="mt-8 flex-1">
                     {renderContent()}

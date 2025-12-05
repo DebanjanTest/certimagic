@@ -1,6 +1,4 @@
 
-import type { Timestamp } from 'firebase/firestore';
-
 export type TextField = {
   id: string;
   x: number;
@@ -13,14 +11,3 @@ export type TextField = {
   align: 'left' | 'center' | 'right';
   mappedColumn: string | null;
 };
-
-export type Project = {
-  id: string;
-  userId: string;
-  name: string;
-  format: 'png' | 'jpeg' | 'pdf';
-  dataUrl: string;
-  createdAt: Timestamp; 
-}
-
-    
