@@ -16,7 +16,6 @@ import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
 import jsPDF from 'jspdf';
-import JSZip from 'jszip';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { loadFont } from '@/lib/fonts';
@@ -209,20 +208,28 @@ export function MainPage() {
       toast({ variant: "destructive", title: "Missing data", description: "Template and CSV data are required." });
       return;
     }
-  
+
     setIsGenerating(true);
     setGenerationProgress(0);
-    const zip = new JSZip();
     const total = csvData.length;
     let successCount = 0;
-  
+
     for (let i = 0; i < csvData.length; i++) {
         const row = csvData[i];
         try {
             const blob = await generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height });
+            
             if (blob) {
                 const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
-                zip.file(`${fileName}.${outputFormat}`, blob);
+                
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = `${fileName}.${outputFormat}`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(link.href);
+                
                 successCount++;
             }
         } catch (err: any) {
@@ -231,24 +238,11 @@ export function MainPage() {
         }
         setGenerationProgress(((i + 1) / total) * 100);
     }
-  
-    if (successCount > 0) {
-      zip.generateAsync({ type: "blob" }).then(function (content) {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(content);
-        link.download = "certificates.zip";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(link.href);
-        toast({ title: "Download started!", description: `${successCount} of ${total} certificates are being downloaded.` });
-      });
-    } else {
-      toast({ variant: "destructive", title: "Generation Failed", description: "No certificates were generated. Please check the console for errors." });
-    }
-  
+    
+    toast({ title: "Download Complete!", description: `${successCount} of ${total} certificates were processed for download.` });
     setIsGenerating(false);
   };
+
 
   const renderContent = () => {
     if (isGenerating) {
@@ -399,7 +393,7 @@ function GenerationStep({ onBack, fileNameTemplate, setFileNameTemplate, outputF
         <CardHeader className="relative">
             <Button variant="ghost" size="icon" className="absolute left-4 top-1/2 -translate-y-1/2" onClick={onBack}><ArrowLeft/></Button>
             <CardTitle className="flex items-center gap-2 justify-center"><Download className="w-6 h-6 text-primary"/>4. Finalize and Generate</CardTitle>
-            <CardDescription className="text-center">Configure the output settings and generate your certificates. All files will be bundled into a single zip file.</CardDescription>
+            <CardDescription className="text-center">Configure the output settings and generate your certificates. Each certificate will be downloaded individually.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
             <div className="space-y-2">
