@@ -214,35 +214,23 @@ export function MainPage() {
     setGenerationProgress(0);
     const zip = new JSZip();
     const total = csvData.length;
+    let successCount = 0;
   
-    const generationPromises = csvData.map((row, i) => () =>
-      generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height })
-        .then(blob => {
-          if (blob) {
-            const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
-            return { blob, fileName };
-          }
-          return null;
-        })
-        .catch(err => {
-          console.error(`Failed to generate certificate for row ${i + 1}:`, err);
-          toast({ variant: "destructive", title: `Error on row ${i + 1}`, description: err.message });
-          return null;
-        })
-    );
-
-    let generatedFiles = 0;
-
-    for (const promiseFn of generationPromises) {
-        const result = await promiseFn();
-        if (result) {
-            zip.file(`${result.fileName}.${outputFormat}`, result.blob);
+    for (let i = 0; i < csvData.length; i++) {
+        const row = csvData[i];
+        try {
+            const blob = await generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height });
+            if (blob) {
+                const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
+                zip.file(`${fileName}.${outputFormat}`, blob);
+                successCount++;
+            }
+        } catch (err: any) {
+            console.error(`Failed to generate certificate for row ${i + 1}:`, err);
+            toast({ variant: "destructive", title: `Error on row ${i + 1}`, description: err.message });
         }
-        generatedFiles++;
-        setGenerationProgress((generatedFiles / total) * 100);
+        setGenerationProgress(((i + 1) / total) * 100);
     }
-  
-    const successCount = Object.keys(zip.files).length;
   
     if (successCount > 0) {
       zip.generateAsync({ type: "blob" }).then(function (content) {
@@ -453,3 +441,5 @@ function GenerationProgress({ total, progress }: { total: number, progress: numb
         </Card>
     );
 }
+
+    
