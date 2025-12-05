@@ -88,9 +88,9 @@ export function MainPage() {
     if (!template) return;
     const newField: TextField = {
       id: `field-${Date.now()}`,
-      x: template.width / 2 - 100, // Center horizontally
+      x: template.width / 2 - 150, // Center horizontally
       y: template.height / 2, // Center vertically
-      width: 200,
+      width: 300,
       placeholder: "New Text Field",
       fontSize: 48,
       fontFamily: 'Inter',
@@ -178,8 +178,13 @@ export function MainPage() {
 
     const image = new window.Image();
     image.crossOrigin = "anonymous";
-    image.src = template.url;
-    await new Promise(resolve => image.onload = resolve);
+    
+    // Use a promise to ensure the image is loaded before proceeding
+    await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = reject;
+        image.src = template.url;
+    });
     
     const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
     await Promise.all(uniqueFonts.map(font => loadFont(font)));
@@ -200,36 +205,27 @@ export function MainPage() {
             if(field.align === 'center') x += field.width / 2;
             if(field.align === 'right') x += field.width;
 
-            // Simple text wrapping logic
-            const textMetrics = ctx.measureText(text);
-            const yPos = field.y + (field.fontSize * 0.3); // Adjusted Y for better vertical centering
-            
-            if (textMetrics.width > field.width && field.align !== 'center') {
-              // Manual wrapping for left/right align if text is too wide
-              // This is a simplified implementation.
-              const words = text.split(' ');
-              let line = '';
-              let currentY = yPos;
-              for(let n = 0; n < words.length; n++) {
-                const testLine = line + words[n] + ' ';
-                const metrics = ctx.measureText(testLine);
-                const testWidth = metrics.width;
-                if (testWidth > field.width && n > 0) {
-                  ctx.fillText(line, x, currentY);
-                  line = words[n] + ' ';
-                  currentY += field.fontSize; 
-                } else {
-                  line = testLine;
-                }
-              }
-              ctx.fillText(line, x, currentY);
+            // Consistent text rendering logic
+            const words = text.split(' ');
+            let line = '';
+            let currentY = field.y + (field.fontSize * 0.25); // Baseline adjustment for better centering
 
-            } else {
-               ctx.fillText(text, x, yPos);
+            for(let n = 0; n < words.length; n++) {
+              const testLine = line + words[n] + ' ';
+              const metrics = ctx.measureText(testLine);
+              const testWidth = metrics.width;
+              if (testWidth > field.width && n > 0) {
+                ctx.fillText(line, x, currentY);
+                line = words[n] + ' ';
+                currentY += field.fontSize * 1.2; // Use line height of 1.2
+              } else {
+                line = testLine;
+              }
             }
+            ctx.fillText(line, x, currentY);
         }
 
-        const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => row[key.trim()] || key) + `.${outputFormat}`;
+        const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
         
         if (outputFormat === 'pdf') {
           const pdf = new jsPDF({ orientation: template.width > template.height ? 'l' : 'p', unit: 'px', format: [template.width, template.height] });
@@ -428,6 +424,4 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
-    
-
     

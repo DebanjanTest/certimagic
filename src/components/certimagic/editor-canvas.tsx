@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Hand } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { loadFont } from '@/lib/fonts';
 
 interface EditorCanvasProps {
   templateImage: string;
@@ -36,6 +37,7 @@ export function EditorCanvas({
   templateDimensions
 }: EditorCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [scale, setScale] = useState(1);
   const isDragging = useRef(false);
@@ -50,9 +52,62 @@ export function EditorCanvas({
       }
     }
   }, [templateDimensions.width]);
+  
+  const drawCanvas = useCallback(async () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || !templateImage) return;
+
+    canvas.width = templateDimensions.width;
+    canvas.height = templateDimensions.height;
+
+    const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
+    await Promise.all(uniqueFonts.map(font => loadFont(font)));
+    
+    const image = new window.Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 0, 0);
+
+        fields.forEach(field => {
+            const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
+            ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
+            ctx.fillStyle = field.color;
+            ctx.textAlign = field.align;
+
+            let x = field.x;
+            if (field.align === 'center') x += field.width / 2;
+            if (field.align === 'right') x += field.width;
+            
+            // Consistent text rendering logic
+            const words = text.split(' ');
+            let line = '';
+            let currentY = field.y + (field.fontSize * 0.25); // Baseline adjustment for better centering
+
+            for(let n = 0; n < words.length; n++) {
+              const testLine = line + words[n] + ' ';
+              const metrics = ctx.measureText(testLine);
+              const testWidth = metrics.width;
+              if (testWidth > field.width && n > 0) {
+                ctx.fillText(line, x, currentY);
+                line = words[n] + ' ';
+                currentY += field.fontSize * 1.2; // Use line height of 1.2
+              } else {
+                line = testLine;
+              }
+            }
+            ctx.fillText(line, x, currentY);
+        });
+    };
+    image.src = templateImage;
+  }, [templateImage, fields, previewData, templateDimensions]);
+  
+  useEffect(() => {
+    drawCanvas();
+  }, [drawCanvas])
 
   useEffect(() => {
-    // A small delay to ensure container is rendered and has a width
     const timer = setTimeout(updateScale, 50);
     window.addEventListener('resize', updateScale);
     return () => {
@@ -66,12 +121,10 @@ export function EditorCanvas({
         isDragging.current = false;
         return;
     }
-    
     const target = e.target as HTMLElement;
     if (target.closest('.draggable-field')) {
       return;
     }
-    
     setActiveFieldId(null);
   };
 
@@ -149,32 +202,21 @@ export function EditorCanvas({
         style={canvasStyle}
       >
         <div className="absolute inset-0" onClick={handleWrapperClick}>
-            <Image src={templateImage} alt="Certificate Template" fill={true} style={{objectFit: "contain"}} priority />
-
-            {fields.map(field => {
-              const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
-
-              return (
+            <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
+            
+            {fields.map(field => (
                 <div
                   key={field.id}
                   className={cn(
-                      "absolute p-1 border border-transparent cursor-move group draggable-field",
-                      { "border-dashed border-primary bg-primary/10": field.id === activeFieldId }
+                      "absolute p-1 border border-dashed cursor-move group draggable-field",
+                      { "border-primary bg-primary/10": field.id === activeFieldId }
                   )}
                   style={{
                       left: field.x * scale,
                       top: field.y * scale,
                       width: field.width * scale,
-                      fontFamily: `"${field.fontFamily}", sans-serif`,
-                      fontSize: field.fontSize * scale,
-                      lineHeight: 1.2,
-                      color: field.color,
-                      textAlign: field.align,
-                      // whiteSpace: 'nowrap',
-                      transform: 'translateY(-50%)', // Center vertically on the y-coordinate
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: field.align,
+                      height: field.fontSize * 1.5 * scale, // Approximate height
+                      transform: 'translateY(-50%)',
                   }}
                   onMouseDown={e => handleMouseDown(e, field.id)}
                   onClick={(e) => {
@@ -182,16 +224,12 @@ export function EditorCanvas({
                       setActiveFieldId(field.id);
                   }}
                 >
-                  <span className="truncate w-full">{text}</span>
                   {field.id === activeFieldId && <Hand className="absolute top-0 right-0 w-3 h-3 p-0.5 text-white transform translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" />}
                 </div>
-              );
-            })}
+            ))}
         </div>
       </div>
     </div>
   );
 }
-    
-
     
