@@ -72,18 +72,16 @@ export function EditorCanvas({
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>, fieldId: string) => {
     e.stopPropagation();
     setActiveFieldId(fieldId);
-    const field = fields.find(f => f.id === fieldId);
-    if (field) {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const elX = parseFloat(e.currentTarget.style.left);
-        const elY = parseFloat(e.currentTarget.style.top);
+    
+    const fieldElement = e.currentTarget;
+    const initialX = parseFloat(fieldElement.style.left || '0');
+    const initialY = parseFloat(fieldElement.style.top || '0');
 
-        setDragState({
-            fieldId,
-            offsetX: e.clientX - elX,
-            offsetY: e.clientY - elY,
-        });
-    }
+    setDragState({
+        fieldId,
+        offsetX: e.clientX - initialX,
+        offsetY: e.clientY - initialY,
+    });
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -141,7 +139,7 @@ export function EditorCanvas({
         onMouseLeave={handleMouseUp} 
         style={canvasStyle}
       >
-        <Image src={templateImage} alt="Certificate Template" fill={true} objectFit="contain" />
+        <Image src={templateImage} alt="Certificate Template" fill={true} style={{objectFit: "contain"}} />
 
         <div className="absolute inset-0" onClick={handleWrapperClick}>
             {fields.map(field => {
@@ -158,7 +156,7 @@ export function EditorCanvas({
                       left: field.x * scale,
                       top: field.y * scale,
                       width: field.width * scale,
-                      fontFamily: `'${field.fontFamily}', sans-serif`,
+                      fontFamily: `"${field.fontFamily}", sans-serif`,
                       fontSize: field.fontSize * scale,
                       lineHeight: 1,
                       color: field.color,

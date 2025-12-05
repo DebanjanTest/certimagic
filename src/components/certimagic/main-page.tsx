@@ -18,6 +18,7 @@ import JSZip from 'jszip';
 import jsPDF from 'jspdf';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
+import { loadFont } from '@/lib/fonts';
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -38,6 +39,11 @@ export function MainPage() {
 
   const placeholderImage = PlaceHolderImages.find(p => p.id === 'cert-template-1');
 
+  useEffect(() => {
+    // Preload default font
+    loadFont('Inter');
+  }, [])
+  
   const handleTemplateUpload = (file: File) => {
     if (file && file.type.startsWith('image/')) {
       const url = URL.createObjectURL(file);
@@ -45,7 +51,7 @@ export function MainPage() {
       img.onload = () => {
         setTemplate({ url, file, width: img.width, height: img.height });
         setStep(2);
-        URL.revokeObjectURL(url); // Clean up object URL
+        // Do not revoke object URL here, it's needed for the canvas
       };
       img.onerror = () => {
         toast({ variant: 'destructive', title: 'Invalid Image', description: 'Could not load the image file.' });
@@ -82,19 +88,21 @@ export function MainPage() {
       id: `field-${Date.now()}`,
       x, y,
       width: 200,
-      text: `{{${csvHeaders[0] || 'text'}}}`,
       placeholder: "New Field",
       fontSize: 48,
       fontFamily: 'Inter',
       color: '#000000',
       align: 'left',
-      mappedColumn: csvHeaders[0] || null
+      mappedColumn: null
     };
     setFields(prev => [...prev, newField]);
     setActiveFieldId(newField.id);
-  }, [csvHeaders]);
+  }, []);
 
   const updateField = useCallback((id: string, newProps: Partial<TextField>) => {
+    if (newProps.fontFamily) {
+        loadFont(newProps.fontFamily);
+    }
     setFields(fields => fields.map(f => f.id === id ? { ...f, ...newProps } : f));
   }, []);
 
@@ -108,6 +116,9 @@ export function MainPage() {
   const activeField = useMemo(() => fields.find(f => f.id === activeFieldId), [fields, activeFieldId]);
 
   const resetProject = () => {
+    if (template) {
+        URL.revokeObjectURL(template.url);
+    }
     setStep(1);
     setTemplate(null);
     setCsvData([]);
@@ -163,21 +174,12 @@ export function MainPage() {
     }
 
     const image = new window.Image();
+    image.crossOrigin = "anonymous";
     image.src = template.url;
     await new Promise(resolve => image.onload = resolve);
     
-    // Load all fonts
-    const fontFaces = await Promise.all(
-        fields.map(f => new FontFace(f.fontFamily, `url(https://fonts.gstatic.com/s/${f.fontFamily.toLowerCase().replace(/ /g, '')}/v1/google-font.woff2)`).load().catch(e => {
-            console.warn(`Could not load font ${f.fontFamily}`);
-            return null;
-        }))
-    );
-    fontFaces.forEach(ff => {
-        if (ff) {
-            (document.fonts as any).add(ff)
-        }
-    });
+    const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
+    await Promise.all(uniqueFonts.map(font => loadFont(font)));
 
 
     for (let i = 0; i < total; i++) {
@@ -195,7 +197,7 @@ export function MainPage() {
             if(field.align === 'center') x += field.width / 2;
             if(field.align === 'right') x += field.width;
 
-            ctx.fillText(text, x, field.y + field.fontSize * 0.8); // Adjusted Y for better baseline alignment
+            ctx.fillText(text, x, field.y + field.fontSize * 0.8);
         }
 
         const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => row[key.trim()] || key) + `.${outputFormat}`;
