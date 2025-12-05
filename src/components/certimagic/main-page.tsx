@@ -156,12 +156,18 @@ export function MainPage() {
   };
   
   const drawCertificate = async (
-      ctx: CanvasRenderingContext2D,
+      canvas: HTMLCanvasElement,
       templateImage: HTMLImageElement,
       dataRow: Record<string, string>
   ) => {
-      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-      ctx.drawImage(templateImage, 0, 0, ctx.canvas.width, ctx.canvas.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error("Could not get canvas context");
+      
+      canvas.width = templateImage.width;
+      canvas.height = templateImage.height;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(templateImage, 0, 0, canvas.width, canvas.height);
 
       const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
       await Promise.all(uniqueFonts.map(font => loadFont(font)));
@@ -199,100 +205,90 @@ export function MainPage() {
 
   const handleGenerate = async () => {
     if (!template || csvData.length === 0) {
-      toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
-      return;
+        toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
+        return;
     }
     setIsGenerating(true);
     setGenerationProgress(0);
 
-    const total = csvData.length;
-
     const image = new window.Image();
     image.crossOrigin = "anonymous";
     try {
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error("Failed to load template image."));
-        image.src = template.url;
-      });
+        await new Promise<void>((resolve, reject) => {
+            image.onload = () => resolve();
+            image.onerror = (err) => reject(new Error(`Failed to load template image. ${err.toString()}`));
+            image.src = template.url;
+        });
     } catch (e: any) {
-      toast({ variant: "destructive", title: "Error", description: e.message });
-      setIsGenerating(false);
-      return;
+        toast({ variant: "destructive", title: "Image Load Error", description: e.message });
+        setIsGenerating(false);
+        return;
     }
 
-    const generatedFiles: { name: string; blob: Blob }[] = [];
-    const canvas = document.createElement('canvas');
-    canvas.width = template.width;
-    canvas.height = template.height;
-    const ctx = canvas.getContext('2d');
-
-    if (!ctx) {
-      toast({ variant: "destructive", title: "Error", description: "Could not create canvas context." });
-      setIsGenerating(false);
-      return;
-    }
-
+    const total = csvData.length;
+    
     try {
-      for (let i = 0; i < csvData.length; i++) {
-        const row = csvData[i];
-        
-        await drawCertificate(ctx, image, row);
-        
-        const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
-        
-        let fileBlob: Blob | null = null;
+        const certificatePromises = csvData.map((row, i) => {
+            return new Promise<{ name: string; blob: Blob }>(async (resolve, reject) => {
+                try {
+                    const canvas = document.createElement('canvas');
+                    await drawCertificate(canvas, image, row);
 
-        if (outputFormat === 'pdf') {
-          const pdf = new jsPDF({ 
-            orientation: template.width > template.height ? 'l' : 'p', 
-            unit: 'px', 
-            format: [template.width, template.height] 
-          });
-          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
-          fileBlob = pdf.output('blob');
+                    const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
+                    
+                    let fileBlob: Blob | null = null;
+
+                    if (outputFormat === 'pdf') {
+                        const pdf = new jsPDF({ 
+                            orientation: template.width > template.height ? 'l' : 'p', 
+                            unit: 'px', 
+                            format: [template.width, template.height] 
+                        });
+                        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
+                        fileBlob = pdf.output('blob');
+                    } else {
+                        fileBlob = await new Promise(resolveBlob => canvas.toBlob(resolveBlob, `image/${outputFormat}`, 0.9));
+                    }
+
+                    if (fileBlob) {
+                        // Update progress after each successful generation
+                        setGenerationProgress(progress => progress + (1 / total) * 100);
+                        resolve({ name: fileName, blob: fileBlob });
+                    } else {
+                        reject(new Error(`Failed to generate blob for row ${i + 1}`));
+                    }
+                } catch(err) {
+                    reject(err);
+                }
+            });
+        });
+
+        const generatedFiles = await Promise.all(certificatePromises);
+
+        if (generatedFiles.length > 0) {
+            const zip = new JSZip();
+            for (const file of generatedFiles) {
+                zip.file(file.name, file.blob);
+            }
+
+            const zipBlob = await zip.generateAsync({ type: 'blob' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(zipBlob);
+            link.download = 'CertiMagic_Certificates.zip';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(link.href);
+            toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
         } else {
-          fileBlob = await new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.9));
+            toast({ variant: "destructive", title: "No Files Generated", description: "Could not generate any certificate files." });
         }
 
-        if (fileBlob) {
-          generatedFiles.push({ name: fileName, blob: fileBlob });
-        } else {
-          console.warn(`Failed to generate blob for row ${i}`);
-        }
-
-        setGenerationProgress(((i + 1) / total) * 100);
-      }
     } catch (e: any) {
-      toast({ variant: "destructive", title: "Generation Error", description: `An error occurred while creating certificate files. ${e.message}` });
-      setIsGenerating(false);
-      return;
+        toast({ variant: "destructive", title: "Generation Error", description: `An error occurred: ${e.message}` });
+    } finally {
+        setIsGenerating(false);
     }
-
-    if (generatedFiles.length > 0) {
-      const zip = new JSZip();
-      for (const file of generatedFiles) {
-        zip.file(file.name, file.blob);
-      }
-
-      try {
-        const zipBlob = await zip.generateAsync({ type: 'blob' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(zipBlob);
-        link.download = 'CertiMagic_Certificates.zip';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(link.href);
-        toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
-      } catch (e: any) {
-        toast({ variant: "destructive", title: "Zip Error", description: `Could not generate zip file. ${e.message}` });
-      }
-    } else {
-      toast({ variant: "destructive", title: "No Files Generated", description: "Could not generate any certificate files to download." });
-    }
-
-    setIsGenerating(false);
   };
   
   const canGoToStep = (targetStep: Step): boolean => {
@@ -478,6 +474,8 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+    
+
     
 
     
