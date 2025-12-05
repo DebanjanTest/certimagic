@@ -1,4 +1,3 @@
-
 'use client';
 
 import { Button } from '@/components/ui/button';
@@ -6,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { Project } from '@/lib/types';
-import { Download, FileText, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import { Download, FileText, Image as ImageIcon, RefreshCw, Trash2 } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +23,7 @@ interface ProjectListProps {
   projects: Project[];
   isLoading: boolean;
   reload: () => void;
-  onDelete?: (projectId: string) => void;
+  onDelete: (projectId: string) => void;
 }
 
 export function ProjectList({ projects, isLoading, reload, onDelete }: ProjectListProps) {
@@ -63,41 +62,39 @@ export function ProjectList({ projects, isLoading, reload, onDelete }: ProjectLi
             ) : (
                 projects.map(project => (
                     <div key={project.id} className="flex items-center justify-between p-3 border rounded-lg bg-background hover:bg-muted/50 transition-colors">
-                        <div className="flex items-center gap-4">
-                            <ImageIcon className="h-6 w-6 text-primary"/>
-                            <div>
-                                <p className="font-semibold">{project.name}</p>
+                        <div className="flex items-center gap-4 flex-1 min-w-0">
+                            <ImageIcon className="h-6 w-6 text-primary shrink-0"/>
+                            <div className="flex-1 min-w-0">
+                                <p className="font-semibold truncate" title={project.name}>{project.name}</p>
                                 <p className="text-sm text-muted-foreground">
                                     Created on: {project.createdAt?.toDate ? project.createdAt.toDate().toLocaleDateString() : 'Just now'}
                                 </p>
                             </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                             <Button variant="secondary" size="sm" onClick={() => handleDownload(project)}>
                                 <Download className="mr-2 h-4 w-4"/>
                                 Download {project.format.toUpperCase()}
                             </Button>
-                            {onDelete && (
-                                <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                        <Button variant="destructive" size="sm">Delete</Button>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                        <AlertDialogHeader>
-                                        <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                                        <AlertDialogDescription>
-                                            This action cannot be undone. This will permanently delete your project.
-                                        </AlertDialogDescription>
-                                        </AlertDialogHeader>
-                                        <AlertDialogFooter>
-                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                        <AlertDialogAction onClick={() => onDelete(project.id)}>
-                                            Continue
-                                        </AlertDialogAction>
-                                        </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                </AlertDialog>
-                            )}
+                            <AlertDialog>
+                                <AlertDialogTrigger asChild>
+                                    <Button variant="destructive" size="sm"><Trash2 className="mr-2 h-4 w-4"/>Delete</Button>
+                                </AlertDialogTrigger>
+                                <AlertDialogContent>
+                                    <AlertDialogHeader>
+                                    <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                        This action cannot be undone. This will permanently delete your project file.
+                                    </AlertDialogDescription>
+                                    </AlertDialogHeader>
+                                    <AlertDialogFooter>
+                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                    <AlertDialogAction onClick={() => onDelete(project.id)}>
+                                        Continue
+                                    </AlertDialogAction>
+                                    </AlertDialogFooter>
+                                </AlertDialogContent>
+                            </AlertDialog>
                         </div>
                     </div>
                 ))
