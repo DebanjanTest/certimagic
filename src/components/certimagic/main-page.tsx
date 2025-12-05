@@ -1,0 +1,356 @@
+"use client";
+
+import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useToast } from '@/hooks/use-toast';
+import type { TextField } from '@/lib/types';
+import { Logo } from '@/components/icons/logo';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ArrowLeft, Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X } from 'lucide-react';
+import Papa from 'papaparse';
+import { EditorCanvas } from './editor-canvas';
+import { EditorSidebar } from './editor-sidebar';
+import JSZip from 'jszip';
+import jsPDF from 'jspdf';
+import Image from 'next/image';
+import { PlaceHolderImages } from '@/lib/placeholder-images';
+
+type Step = 1 | 2 | 3 | 4;
+
+export function MainPage() {
+  const [step, setStep] = useState<Step>(1);
+  const [template, setTemplate] = useState<{ url: string; file: File; width: number; height: number } | null>(null);
+  const [csvData, setCsvData] = useState<Record<string, string>[]>([]);
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [fields, setFields] = useState<TextField[]>([]);
+  const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [outputFormat, setOutputFormat] = useState<'png' | 'jpeg' | 'pdf'>('png');
+  const [fileNameTemplate, setFileNameTemplate] = useState('{name}-certificate');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationProgress, setGenerationProgress] = useState(0);
+  const { toast } = useToast();
+
+  const placeholderImage = PlaceHolderImages.find(p => p.id === 'cert-template-1');
+
+  const handleTemplateUpload = (file: File) => {
+    if (file && file.type.startsWith('image/')) {
+      const url = URL.createObjectURL(file);
+      const img = new window.Image();
+      img.onload = () => {
+        setTemplate({ url, file, width: img.width, height: img.height });
+        setStep(2);
+      };
+      img.src = url;
+    } else {
+      toast({ variant: 'destructive', title: 'Invalid File', description: 'Please upload a valid image file (PNG, JPG).' });
+    }
+  };
+
+  const handleCsvUpload = (file: File) => {
+    if (file && (file.type === 'text/csv' || file.name.endsWith('.csv'))) {
+      setCsvFile(file);
+      Papa.parse<Record<string, string>>(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: (results) => {
+          if (results.data.length > 0 && results.meta.fields) {
+            setCsvData(results.data);
+            setCsvHeaders(results.meta.fields);
+            setStep(3);
+          } else {
+            toast({ variant: 'destructive', title: 'Invalid CSV', description: 'Could not parse CSV file or file is empty.' });
+          }
+        },
+      });
+    } else {
+      toast({ variant: 'destructive', title: 'Invalid File', description: 'Please upload a valid CSV file.' });
+    }
+  };
+  
+  const addField = useCallback((x: number, y: number) => {
+    const newField: TextField = {
+      id: `field-${Date.now()}`,
+      x, y,
+      width: 200,
+      text: `{{${csvHeaders[0] || 'text'}}}`,
+      placeholder: "New Field",
+      fontSize: 24,
+      fontFamily: 'Inter',
+      color: '#000000',
+      align: 'left',
+      mappedColumn: csvHeaders[0] || null
+    };
+    setFields(prev => [...prev, newField]);
+    setActiveFieldId(newField.id);
+  }, [csvHeaders]);
+
+  const updateField = useCallback((id: string, newProps: Partial<TextField>) => {
+    setFields(fields => fields.map(f => f.id === id ? { ...f, ...newProps } : f));
+  }, []);
+
+  const deleteField = useCallback((id: string) => {
+    setFields(fields => fields.filter(f => f.id !== id));
+    if (activeFieldId === id) {
+      setActiveFieldId(null);
+    }
+  }, [activeFieldId]);
+  
+  const activeField = useMemo(() => fields.find(f => f.id === activeFieldId), [fields, activeFieldId]);
+
+  const resetProject = () => {
+    setStep(1);
+    setTemplate(null);
+    setCsvData([]);
+    setCsvHeaders([]);
+    setCsvFile(null);
+    setFields([]);
+    setActiveFieldId(null);
+    setPreviewIndex(0);
+    setIsGenerating(false);
+    setGenerationProgress(0);
+  }
+
+  const renderCurrentStep = () => {
+    switch (step) {
+      case 1:
+        return <FileUploadStep title="Upload Certificate Template" description="Start by uploading your certificate design. PNG or JPG format." onFileSelect={handleTemplateUpload} accept="image/png, image/jpeg" icon={<ImageIcon className="w-12 h-12 text-muted-foreground" />} exampleImage={placeholderImage?.imageUrl} />;
+      case 2:
+        return <FileUploadStep title="Import Your Data" description="Upload a CSV file with the recipient data. The first row should contain headers." onFileSelect={handleCsvUpload} accept=".csv" icon={<FileText className="w-12 h-12 text-muted-foreground" />} />;
+      case 3:
+        if (!template) return null;
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 h-[calc(100vh-160px)]">
+            <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} addField={addField} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
+            <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} />
+          </div>
+        );
+      case 4:
+        return <GenerationStep />;
+      default:
+        return null;
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!template || csvData.length === 0) {
+      toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
+      return;
+    }
+    setIsGenerating(true);
+    setGenerationProgress(0);
+
+    const zip = new JSZip();
+    const total = csvData.length;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = template.width;
+    canvas.height = template.height;
+    const ctx = canvas.getContext('2d');
+    if(!ctx) {
+        toast({ variant: "destructive", title: "Error", description: "Could not create canvas context." });
+        setIsGenerating(false);
+        return;
+    }
+
+    const image = new window.Image();
+    image.src = template.url;
+    await new Promise(resolve => image.onload = resolve);
+    
+    for (let i = 0; i < total; i++) {
+        const row = csvData[i];
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 0, 0);
+
+        fields.forEach(field => {
+            const text = field.mappedColumn ? row[field.mappedColumn] || '' : field.placeholder;
+            ctx.font = `${field.fontSize}px ${field.fontFamily}`;
+            ctx.fillStyle = field.color;
+            ctx.textAlign = field.align;
+
+            let x = field.x;
+            if(field.align === 'center') x += field.width / 2;
+            if(field.align === 'right') x += field.width;
+
+            ctx.fillText(text, x, field.y + field.fontSize);
+        });
+
+        const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => row[key.trim()] || key) + `.${outputFormat}`;
+        
+        if (outputFormat === 'pdf') {
+          const pdf = new jsPDF({ orientation: template.width > template.height ? 'l' : 'p', unit: 'px', format: [template.width, template.height] });
+          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
+          const pdfBlob = pdf.output('blob');
+          zip.file(fileName, pdfBlob);
+        } else {
+           const blob: Blob | null = await new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`));
+            if(blob) {
+                zip.file(fileName, blob);
+            }
+        }
+
+        setGenerationProgress(((i + 1) / total) * 100);
+    }
+
+    zip.generateAsync({ type: 'blob' }).then(content => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(content);
+      link.download = 'CertiMagic_Certificates.zip';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setIsGenerating(false);
+      toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
+    });
+  };
+
+  const GenerationStep = () => (
+    <Card className="max-w-2xl mx-auto animate-fade-in">
+        <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Download className="w-6 h-6 text-primary"/>Finalize and Generate</CardTitle>
+            <CardDescription>Configure the output settings for your certificates.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+            <div className="space-y-2">
+                <Label htmlFor="fileName">File Naming Convention</Label>
+                <Input id="fileName" value={fileNameTemplate} onChange={e => setFileNameTemplate(e.target.value)} />
+                <p className="text-sm text-muted-foreground">Use column headers in curly braces, e.g., `{"{name}-certificate"}`.</p>
+            </div>
+            <div className="space-y-2">
+                <Label htmlFor="format">Output Format</Label>
+                <Select value={outputFormat} onValueChange={(v: 'png'|'jpeg'|'pdf') => setOutputFormat(v)}>
+                    <SelectTrigger id="format">
+                        <SelectValue placeholder="Select format" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="png">PNG</SelectItem>
+                        <SelectItem value="jpeg">JPG</SelectItem>
+                        <SelectItem value="pdf">PDF</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+            {isGenerating ? (
+                <div className="space-y-2">
+                    <Label>Generating...</Label>
+                    <Progress value={generationProgress} />
+                    <p className="text-sm text-center text-muted-foreground">{Math.round(generationProgress)}% Complete</p>
+                </div>
+            ) : (
+                <Button onClick={handleGenerate} className="w-full" size="lg">
+                    <Sparkles className="w-5 h-5 mr-2" />
+                    Generate {csvData.length} Certificates
+                </Button>
+            )}
+        </CardContent>
+    </Card>
+  );
+
+  return (
+    <div className="flex flex-col min-h-screen">
+      <header className="flex items-center justify-between p-4 border-b">
+        <div className="flex items-center gap-3">
+          <Logo className="w-8 h-8 text-primary" />
+          <h1 className="text-2xl font-bold tracking-tight font-headline">CertiMagic</h1>
+        </div>
+        <div>
+            {step > 1 && (
+                <Button variant="ghost" onClick={resetProject}>
+                    <X className="w-4 h-4 mr-2" />
+                    Reset Project
+                </Button>
+            )}
+        </div>
+      </header>
+
+      <main className="flex-1 p-4 md:p-6">
+        <div className="w-full max-w-6xl mx-auto mb-6">
+            <div className="flex items-center gap-4">
+                {step > 1 && step < 4 && <Button variant="outline" size="sm" onClick={() => setStep(prev => prev > 1 ? (prev - 1) as Step : 1)}><ArrowLeft className="w-4 h-4 mr-2"/>Back</Button>}
+                <ol className="flex items-center w-full">
+                    {[ "Template", "Data", "Design", "Generate"].map((name, index) => {
+                        const stepNumber = index + 1 as Step;
+                        const isCompleted = step > stepNumber;
+                        const isCurrent = step === stepNumber;
+                        return (
+                            <li key={name} className="relative flex w-full items-center text-sm font-medium text-primary after:content-[''] after:w-full after:h-1 after:border-b after:border-4 after:inline-block"
+                                style={{
+                                    ['--tw-border-opacity' as string]: isCompleted || isCurrent ? 1 : 0.2
+                                }}
+                            >
+                                <span className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 transition-colors ${isCurrent ? 'bg-primary text-primary-foreground' : isCompleted ? 'bg-primary/80 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                                    {isCompleted ? <Wand2 className="w-5 h-5" /> : stepNumber}
+                                </span>
+                            </li>
+                        );
+                    })}
+                </ol>
+                {step === 3 && <Button onClick={() => setStep(4)}>Next<Sparkles className="w-4 h-4 ml-2"/></Button>}
+            </div>
+        </div>
+
+        <div className="w-full max-w-6xl mx-auto">
+            {renderCurrentStep()}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+
+function FileUploadStep({ title, description, onFileSelect, accept, icon, exampleImage }: { title: string; description: string; onFileSelect: (file: File) => void; accept: string; icon: React.ReactNode, exampleImage?: string }) {
+  const [dragging, setDragging] = useState(false);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      onFileSelect(e.target.files[0]);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      onFileSelect(e.dataTransfer.files[0]);
+    }
+  };
+  
+  return (
+    <Card className="max-w-2xl mx-auto animate-fade-in">
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div 
+          className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-lg transition-colors ${dragging ? 'border-primary bg-accent/20' : ''}`}
+          onDragEnter={() => setDragging(true)}
+          onDragLeave={() => setDragging(false)}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={handleDrop}
+        >
+          {icon}
+          <p className="mt-4 font-semibold">Drag & drop your file here</p>
+          <p className="text-sm text-muted-foreground">or</p>
+          <Button variant="outline" asChild>
+            <Label htmlFor="file-upload" className="cursor-pointer">Browse File</Label>
+          </Button>
+          <Input id="file-upload" type="file" className="hidden" onChange={handleFileChange} accept={accept} />
+        </div>
+        {exampleImage && (
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-muted-foreground">Example:</p>
+            <div className="overflow-hidden border rounded-lg shadow-sm">
+              <Image src={exampleImage} alt="Example template" width={1100} height={850} className="object-cover w-full"/>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

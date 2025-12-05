@@ -1,3 +1,9 @@
+import { MainPage } from '@/components/certimagic/main-page';
+
 export default function Home() {
-  return <></>;
+  return (
+    <div className="bg-background text-foreground">
+      <MainPage />
+    </div>
+  );
 }

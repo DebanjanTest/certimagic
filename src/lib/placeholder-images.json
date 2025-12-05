@@ -1,3 +1,10 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "cert-template-1",
+      "description": "A default certificate template with a blue and gold border.",
+      "imageUrl": "https://images.unsplash.com/photo-1568137224279-f19f0f825447?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHwzfHxjZXJ0aWZpY2F0ZSUyMHRlbXBsYXRlfGVufDB8fHx8MTc2NDkzMzEyNHww&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "certificate template"
+    }
+  ]
 }
