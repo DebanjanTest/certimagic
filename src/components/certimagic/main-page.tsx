@@ -208,6 +208,21 @@ export function MainPage() {
       toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
     });
   };
+  
+  const canGoToStep = (targetStep: Step): boolean => {
+    if (targetStep < step) return true;
+    if (targetStep === 1) return true;
+    if (targetStep === 2 && template) return true;
+    if ((targetStep === 3 || targetStep === 4) && template && csvData.length > 0) return true;
+    return false;
+  }
+
+  const handleStepClick = (targetStep: Step) => {
+    if (canGoToStep(targetStep)) {
+      setStep(targetStep);
+    }
+  }
+
 
   const GenerationStep = () => (
     <Card className="max-w-2xl mx-auto animate-fade-in">
@@ -276,15 +291,21 @@ export function MainPage() {
                         const stepNumber = index + 1 as Step;
                         const isCompleted = step > stepNumber;
                         const isCurrent = step === stepNumber;
+                        const isClickable = canGoToStep(stepNumber);
+
                         return (
                             <li key={name} className="relative flex w-full items-center text-sm font-medium text-primary after:content-[''] after:w-full after:h-1 after:border-b after:border-4 after:inline-block"
                                 style={{
                                     ['--tw-border-opacity' as string]: isCompleted || isCurrent ? 1 : 0.2
                                 }}
                             >
-                                <span className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 transition-colors ${isCurrent ? 'bg-primary text-primary-foreground' : isCompleted ? 'bg-primary/80 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                                <button
+                                  onClick={() => handleStepClick(stepNumber)}
+                                  disabled={!isClickable}
+                                  className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 transition-colors ${isCurrent ? 'bg-primary text-primary-foreground' : isCompleted ? 'bg-primary/80 text-primary-foreground' : 'bg-muted text-muted-foreground'} ${isClickable ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                                >
                                     {isCompleted ? <Wand2 className="w-5 h-5" /> : stepNumber}
-                                </span>
+                                </button>
                             </li>
                         );
                     })}
