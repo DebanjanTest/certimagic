@@ -212,44 +212,48 @@ export function MainPage() {
       toast({ variant: "destructive", title: "Missing data", description: "Template and CSV data are required." });
       return;
     }
-    
+  
     setIsGenerating(true);
     setGenerationProgress(0);
     const zip = new JSZip();
-    let successCount = 0;
     const total = csvData.length;
   
-    for (let i = 0; i < total; i++) {
-        const row = csvData[i];
-        try {
-            const blob = await generateSingleCertificate(template.url, row, fields, {width: template.width, height: template.height});
-            if (blob) {
-                const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
-                zip.file(`${fileName}.${outputFormat}`, blob);
-                successCount++;
-            }
-        } catch (err: any) {
-            console.error(`Failed to generate certificate for row ${i + 1}:`, err);
-            toast({ variant: "destructive", title: `Error on row ${i+1}`, description: err.message });
-        }
-        setGenerationProgress(((i + 1) / total) * 100);
-    }
-    
-    if (successCount > 0) {
-        zip.generateAsync({type:"blob"}).then(function(content) {
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(content);
-            link.download = "certificates.zip";
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(link.href);
-            toast({ title: "Download started!", description: `${successCount} of ${total} certificates are being downloaded.` });
+    const generationPromises = csvData.map((row, i) => {
+      return generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height })
+        .then(blob => {
+          if (blob) {
+            const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
+            zip.file(`${fileName}.${outputFormat}`, blob);
+          }
+          setGenerationProgress(prev => prev + (1 / total) * 100);
+          return { status: 'fulfilled', row: i + 1 };
+        })
+        .catch(err => {
+          console.error(`Failed to generate certificate for row ${i + 1}:`, err);
+          toast({ variant: "destructive", title: `Error on row ${i + 1}`, description: err.message });
+          setGenerationProgress(prev => prev + (1 / total) * 100);
+          return { status: 'rejected', row: i + 1, reason: err.message };
         });
+    });
+  
+    const results = await Promise.all(generationPromises);
+    const successCount = results.filter(r => r.status === 'fulfilled').length;
+  
+    if (successCount > 0) {
+      zip.generateAsync({ type: "blob" }).then(function (content) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(content);
+        link.download = "certificates.zip";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(link.href);
+        toast({ title: "Download started!", description: `${successCount} of ${total} certificates are being downloaded.` });
+      });
     } else {
-        toast({ variant: "destructive", title: "Generation Failed", description: "No certificates were generated. Please check the console for errors." });
+      toast({ variant: "destructive", title: "Generation Failed", description: "No certificates were generated. Please check the console for errors." });
     }
-
+  
     setIsGenerating(false);
   };
 
@@ -439,5 +443,6 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+    
 
     
