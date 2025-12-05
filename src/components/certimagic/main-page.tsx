@@ -3,7 +3,7 @@
 
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
-import type { TextField } from '@/lib/types';
+import type { TextField, Project } from '@/lib/types';
 import { Logo } from '@/components/icons/logo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,17 +11,21 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowLeft, Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X, List, LogIn, LogOut } from 'lucide-react';
 import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
-import JSZip from 'jszip';
 import jsPDF from 'jspdf';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { loadFont } from '@/lib/fonts';
+import { useAuth, useFirestore, useUser } from '@/firebase';
+import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { addDoc, collection, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ProjectList } from './project-list';
 
-type Step = 1 | 2 | 3 | 4;
+type Step = 1 | 2 | 3 | 4 | 5;
 
 export function MainPage() {
   const [step, setStep] = useState<Step>(1);
@@ -33,18 +37,69 @@ export function MainPage() {
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [outputFormat, setOutputFormat] = useState<'png' | 'jpeg' | 'pdf'>('png');
-  const [fileNameTemplate, setFileNameTemplate] = useState('{name}-certificate');
+  const [projectNameTemplate, setProjectNameTemplate] = useState('{name}-certificate');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState(0);
   const { toast } = useToast();
+  
+  const auth = useAuth();
+  const firestore = useFirestore();
+  const { user, loading: userLoading } = useUser();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [isLoadingProjects, setIsLoadingProjects] = useState(false);
 
   const placeholderImage = PlaceHolderImages.find(p => p.id === 'cert-template-1');
 
   useEffect(() => {
-    // Preload default font
     loadFont('Inter');
   }, [])
   
+  const fetchProjects = useCallback(async () => {
+    if (!user) {
+      setProjects([]);
+      return;
+    };
+    setIsLoadingProjects(true);
+    try {
+      const projectsRef = collection(firestore, `users/${user.uid}/projects`);
+      const q = query(projectsRef, where("userId", "==", user.uid));
+      const querySnapshot = await getDocs(q);
+      const userProjects = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Project));
+      setProjects(userProjects);
+    } catch (error) {
+      console.error("Error fetching projects: ", error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch your saved projects.' });
+    }
+    setIsLoadingProjects(false);
+  }, [user, firestore, toast]);
+
+  useEffect(() => {
+    if(step === 5) {
+      fetchProjects();
+    }
+  }, [step, fetchProjects]);
+
+  const handleLogin = async () => {
+    const provider = new GoogleAuthProvider();
+    try {
+      await signInWithPopup(auth, provider);
+      toast({ title: 'Success', description: 'You are now signed in.' });
+    } catch (error) {
+      console.error("Authentication error: ", error);
+      toast({ variant: 'destructive', title: 'Authentication Failed', description: 'Could not sign in with Google.' });
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      toast({ title: 'Signed Out', description: 'You have been successfully signed out.' });
+    } catch (error) {
+      console.error("Sign out error: ", error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not sign out.' });
+    }
+  };
+
   const handleTemplateUpload = (file: File) => {
     if (file && file.type.startsWith('image/')) {
       const url = URL.createObjectURL(file);
@@ -52,7 +107,6 @@ export function MainPage() {
       img.onload = () => {
         setTemplate({ url, file, width: img.width, height: img.height });
         setStep(2);
-        // Do not revoke object URL here, it's needed for the canvas
       };
       img.onerror = () => {
         toast({ variant: 'destructive', title: 'Invalid Image', description: 'Could not load the image file.' });
@@ -88,8 +142,8 @@ export function MainPage() {
     if (!template) return;
     const newField: TextField = {
       id: `field-${Date.now()}`,
-      x: template.width / 2 - 150, // Center horizontally
-      y: template.height / 2, // Center vertically
+      x: template.width / 2 - 150,
+      y: template.height / 2,
       width: 300,
       placeholder: "New Text Field",
       fontSize: 48,
@@ -134,32 +188,11 @@ export function MainPage() {
     setGenerationProgress(0);
   }
 
-  const renderCurrentStep = () => {
-    switch (step) {
-      case 1:
-        return <FileUploadStep title="Upload Certificate Template" description="Start by uploading your certificate design. PNG or JPG format." onFileSelect={handleTemplateUpload} accept="image/png, image/jpeg" icon={<ImageIcon className="w-12 h-12 text-muted-foreground" />} exampleImage={placeholderImage?.imageUrl} />;
-      case 2:
-        return <FileUploadStep title="Import Your Data" description="Upload a CSV file with the recipient data. The first row should contain headers." onFileSelect={handleCsvUpload} accept=".csv" icon={<FileText className="w-12 h-12 text-muted-foreground" />} />;
-      case 3:
-        if (!template) return null;
-        return (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 h-full md:h-[calc(100vh-220px)]">
-            <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
-            <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} addField={addField} />
-          </div>
-        );
-      case 4:
-        return <GenerationStep />;
-      default:
-        return null;
-    }
-  };
-
-  const generateSingleCertificate = async (
+  const generateSingleCertificate = useCallback(async (
     templateImage: HTMLImageElement,
     dataRow: Record<string, string>,
     localFields: TextField[]
-  ): Promise<Blob | null> => {
+  ): Promise<string | null> => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error("Could not get canvas context");
@@ -167,7 +200,6 @@ export function MainPage() {
     canvas.width = templateImage.width;
     canvas.height = templateImage.height;
   
-    // Preload all fonts used in the fields for this specific generation
     const uniqueFonts = [...new Set(localFields.map(f => f.fontFamily))];
     await Promise.all(uniqueFonts.map(font => loadFont(font)));
   
@@ -209,15 +241,19 @@ export function MainPage() {
         format: [templateImage.width, templateImage.height]
       });
       pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, templateImage.width, templateImage.height);
-      return pdf.output('blob');
+      return pdf.output('datauristring');
     } else {
-      return new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.9));
+      return canvas.toDataURL(`image/${outputFormat}`, 0.9);
     }
-  };
+  }, [outputFormat]);
   
-  const handleGenerate = async () => {
+  const handleGenerateAndSave = async () => {
     if (!template || csvData.length === 0) {
       toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
+      return;
+    }
+    if (!user) {
+      toast({ variant: "destructive", title: "Not Logged In", description: "You must be logged in to save projects." });
       return;
     }
   
@@ -226,68 +262,48 @@ export function MainPage() {
   
     const image = new window.Image();
     image.crossOrigin = "anonymous";
-  
-    try {
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = (err) => reject(new Error(`Failed to load template image. ${err.toString()}`));
-        image.src = template.url;
-      });
-    } catch (e: any) {
-      toast({ variant: "destructive", title: "Image Load Error", description: e.message });
-      setIsGenerating(false);
-      return;
-    }
+    image.src = template.url;
+    await new Promise(r => image.onload=r);
   
     const total = csvData.length;
-    const generatedFiles: { name: string; blob: Blob }[] = [];
+    let successCount = 0;
   
-    // STAGE 1: Generate all certificate blobs sequentially
-    for (let i = 0; i < csvData.length; i++) {
-      const row = csvData[i];
-      try {
-        const blob = await generateSingleCertificate(image, row, fields);
-        if (blob) {
-          const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
-          generatedFiles.push({ name: fileName, blob });
+    for (let i = 0; i < total; i++) {
+        const row = csvData[i];
+        try {
+            const dataUrl = await generateSingleCertificate(image, row, fields);
+            if (dataUrl) {
+                const projectName = projectNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
+                
+                await addDoc(collection(firestore, `users/${user.uid}/projects`), {
+                    userId: user.uid,
+                    name: projectName,
+                    format: outputFormat,
+                    dataUrl: dataUrl,
+                    createdAt: serverTimestamp()
+                });
+                successCount++;
+            }
+            setGenerationProgress(((i + 1) / total) * 100);
+        } catch (err: any) {
+            toast({ variant: "destructive", title: `Error on row ${i+1}`, description: err.message });
+            // Continue with next item
         }
-        setGenerationProgress(((i + 1) / total) * 100);
-      } catch (err: any) {
-        toast({ variant: "destructive", title: `Generation Error on row ${i+1}`, description: err.message });
-        setIsGenerating(false);
-        return;
-      }
     }
-  
-    // STAGE 2: Zip and download
-    if (generatedFiles.length > 0) {
-      const zip = new JSZip();
-      for (const file of generatedFiles) {
-        zip.file(file.name, file.blob);
-      }
-  
-      const zipBlob = await zip.generateAsync({ type: 'blob' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(zipBlob);
-      link.download = 'CertiMagic_Certificates.zip';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(link.href);
-      toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
-    } else {
-      toast({ variant: "destructive", title: "No Files Generated", description: "Could not generate any certificate files." });
-    }
-  
+    
     setIsGenerating(false);
+    toast({ title: "Generation Complete!", description: `${successCount} of ${total} certificates have been saved to your projects.` });
+    setStep(5);
   };
-  
+
   const canGoToStep = (targetStep: Step): boolean => {
     if (isGenerating) return false;
     if (targetStep < step) return true;
     if (targetStep === 1) return true;
     if (targetStep === 2 && template) return true;
-    if ((targetStep === 3 || targetStep === 4) && template && csvData.length > 0) return true;
+    if (targetStep === 3 && template && csvData.length > 0) return true;
+    if (targetStep === 4 && template && csvData.length > 0) return true;
+    if (targetStep === 5 && user) return true;
     return false;
   }
 
@@ -297,24 +313,48 @@ export function MainPage() {
     }
   }
 
+  const renderContent = () => {
+    if (!user && step > 1 && step < 5) {
+        return <AuthWall />;
+    }
+    switch (step) {
+      case 1:
+        return <FileUploadStep title="Upload Certificate Template" description="Start by uploading your certificate design. PNG or JPG format." onFileSelect={handleTemplateUpload} accept="image/png, image/jpeg" icon={<ImageIcon className="w-12 h-12 text-muted-foreground" />} exampleImage={placeholderImage?.imageUrl} />;
+      case 2:
+        return <FileUploadStep title="Import Your Data" description="Upload a CSV file with the recipient data. The first row should contain headers." onFileSelect={handleCsvUpload} accept=".csv" icon={<FileText className="w-12 h-12 text-muted-foreground" />} />;
+      case 3:
+        if (!template) return null;
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 h-full md:h-[calc(100vh-220px)]">
+            <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
+            <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} addField={addField} />
+          </div>
+        );
+      case 4:
+        return <GenerationStep />;
+      case 5:
+        return <ProjectList projects={projects} isLoading={isLoadingProjects} reload={fetchProjects}/>
+      default:
+        return null;
+    }
+  };
+
   const GenerationStep = () => (
     <Card className="max-w-2xl mx-auto animate-fade-in">
         <CardHeader>
             <CardTitle className="flex items-center gap-2"><Download className="w-6 h-6 text-primary"/>Finalize and Generate</CardTitle>
-            <CardDescription>Configure the output settings for your certificates.</CardDescription>
+            <CardDescription>Configure the output settings for your certificates. They will be saved to your projects.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
             <div className="space-y-2">
-                <Label htmlFor="fileName">File Naming Convention</Label>
-                <Input id="fileName" value={fileNameTemplate} onChange={e => setFileNameTemplate(e.target.value)} />
+                <Label htmlFor="fileName">Project Naming Convention</Label>
+                <Input id="fileName" value={projectNameTemplate} onChange={e => setProjectNameTemplate(e.target.value)} />
                 <p className="text-sm text-muted-foreground">Use column headers in curly braces, e.g., `{"{name}-certificate"}`.</p>
             </div>
             <div className="space-y-2">
                 <Label htmlFor="format">Output Format</Label>
                 <Select value={outputFormat} onValueChange={(v: 'png'|'jpeg'|'pdf') => setOutputFormat(v)}>
-                    <SelectTrigger id="format">
-                        <SelectValue placeholder="Select format" />
-                    </SelectTrigger>
+                    <SelectTrigger id="format"><SelectValue placeholder="Select format" /></SelectTrigger>
                     <SelectContent>
                         <SelectItem value="png">PNG</SelectItem>
                         <SelectItem value="jpeg">JPG</SelectItem>
@@ -324,14 +364,14 @@ export function MainPage() {
             </div>
             {isGenerating ? (
                 <div className="space-y-2">
-                    <Label>Generating...</Label>
+                    <Label>Generating & Saving...</Label>
                     <Progress value={generationProgress} />
                     <p className="text-sm text-center text-muted-foreground">{Math.round(generationProgress)}% Complete</p>
                 </div>
             ) : (
-                <Button onClick={handleGenerate} className="w-full" size="lg" disabled={isGenerating}>
+                <Button onClick={handleGenerateAndSave} className="w-full" size="lg" disabled={isGenerating}>
                     <Sparkles className="w-5 h-5 mr-2" />
-                    Generate {csvData.length} Certificates
+                    Generate & Save {csvData.length} Certificates
                 </Button>
             )}
         </CardContent>
@@ -345,56 +385,42 @@ export function MainPage() {
           <Logo className="w-8 h-8 text-primary" />
           <h1 className="text-2xl font-bold tracking-tight font-headline">CertiMagic</h1>
         </div>
-        <div>
+        <div className="flex items-center gap-4">
             {step > 1 && !isGenerating && (
                 <Button variant="ghost" onClick={resetProject}>
                     <X className="w-4 h-4 mr-2" />
                     Reset Project
                 </Button>
             )}
+            {!userLoading && (
+              user ? (
+                <Button variant="outline" onClick={handleLogout}><LogOut className="mr-2 h-4 w-4" /> Sign Out</Button>
+              ) : (
+                <Button onClick={handleLogin}><LogIn className="mr-2 h-4 w-4" /> Sign in with Google</Button>
+              )
+            )}
         </div>
       </header>
 
       <main className="flex-1 p-4 md:p-6 flex flex-col">
-        <div className="w-full max-w-7xl mx-auto mb-6">
-            <div className="flex items-center justify-center gap-4">
-                {step > 1 && step < 4 && <Button variant="outline" size="sm" onClick={() => setStep(prev => prev > 1 ? (prev - 1) as Step : 1)} disabled={isGenerating}><ArrowLeft className="w-4 h-4 mr-2"/>Back</Button>}
-                <ol className="flex items-center w-full max-w-3xl">
-                    {[ "Template", "Data", "Design", "Generate"].map((name, index) => {
-                        const stepNumber = index + 1 as Step;
-                        const isCompleted = step > stepNumber;
-                        const isCurrent = step === stepNumber;
-                        const isClickable = canGoToStep(stepNumber);
-
-                        return (
-                             <li key={name} className="relative flex items-center justify-center w-full text-sm font-medium">
-                                <div className="flex items-center w-full">
-                                    <button
-                                      onClick={() => handleStepClick(stepNumber)}
-                                      disabled={!isClickable}
-                                      className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 transition-colors z-10 ${isCurrent ? 'bg-primary text-primary-foreground' : isCompleted ? 'bg-primary/80 text-primary-foreground' : 'bg-muted text-muted-foreground'} ${isClickable ? 'cursor-pointer hover:bg-primary/90' : 'cursor-not-allowed'}`}
-                                    >
-                                        {isCompleted ? <Wand2 className="w-5 h-5" /> : stepNumber}
-                                    </button>
-                                    <div className={`flex-1 h-1 ${index < 3 ? 'w-full' : ''}`} style={{ backgroundColor: isCompleted ? 'hsl(var(--primary))' : 'hsl(var(--border))' }}></div>
-                                </div>
-                                <span className="absolute top-12 text-center w-24 text-xs text-muted-foreground">{name}</span>
-                            </li>
-                        );
-                    })}
-                </ol>
-                {step === 3 && <Button onClick={() => setStep(4)} disabled={isGenerating}>Next<Sparkles className="w-4 h-4 ml-2"/></Button>}
-            </div>
-        </div>
-
-        <div className="w-full max-w-7xl mx-auto mt-12 flex-1">
-            {renderCurrentStep()}
-        </div>
+        <Tabs value={step.toString()} onValueChange={(v) => handleStepClick(parseInt(v, 10) as Step)} className="w-full max-w-7xl mx-auto">
+          <TabsList className="grid w-full grid-cols-4 mb-6">
+            <TabsTrigger value="1" disabled={!canGoToStep(1)}>Template</TabsTrigger>
+            <TabsTrigger value="2" disabled={!canGoToStep(2)}>Data</TabsTrigger>
+            <TabsTrigger value="3" disabled={!canGoToStep(3)}>Design</TabsTrigger>
+            <TabsTrigger value="4" disabled={!canGoToStep(4)}>Generate</TabsTrigger>
+          </TabsList>
+           {user && <TabsList className="grid w-full grid-cols-1 mb-6">
+             <TabsTrigger value="5" disabled={!canGoToStep(5)}>My Projects</TabsTrigger>
+            </TabsList>}
+          <div className="mt-8 flex-1">
+            {renderContent()}
+          </div>
+        </Tabs>
       </main>
     </div>
   );
 }
-
 
 function FileUploadStep({ title, description, onFileSelect, accept, icon, exampleImage }: { title: string; description: string; onFileSelect: (file: File) => void; accept: string; icon: React.ReactNode, exampleImage?: string }) {
   const [dragging, setDragging] = useState(false);
@@ -465,14 +491,42 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
-    
 
-    
+function AuthWall() {
+  const { user, loading } = useUser();
+  const auth = useAuth();
+  const { toast } = useToast();
 
-    
+  const handleLogin = async () => {
+    const provider = new GoogleAuthProvider();
+    try {
+      await signInWithPopup(auth, provider);
+      toast({ title: 'Success', description: 'You are now signed in.' });
+    } catch (error) {
+      console.error("Authentication error: ", error);
+      toast({ variant: 'destructive', title: 'Authentication Failed', description: 'Could not sign in with Google.' });
+    }
+  };
 
-    
-
-    
+  if (loading) {
+    return <Card className="max-w-md mx-auto text-center p-8"><CardTitle>Loading...</CardTitle></Card>
+  }
+  
+  return (
+    <Card className="max-w-md mx-auto text-center p-8">
+      <CardHeader>
+        <CardTitle>Authentication Required</CardTitle>
+        <CardDescription>
+          Please sign in to continue. Saving and managing projects requires an account.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button onClick={handleLogin} size="lg">
+          <LogIn className="mr-2 h-4 w-4" /> Sign in with Google
+        </Button>
+      </CardContent>
+    </Card>
+  )
+}
 
     
