@@ -49,20 +49,9 @@
           "schema": {
             "$ref": "#/entities/Project"
           },
-          "description": "Stores user-generated certificate projects.",
-          "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier of the user."
-            },
-            {
-              "name": "projectId",
-              "description": "The unique identifier of the project."
-            }
-          ]
+          "description": "Stores user-generated certificate projects."
         }
       }
-    ],
-    "reasoning": "The data structure uses a hierarchical path `/users/{userId}/projects/{projectId}` to ensure strong data isolation and ownership. All projects are nested under the user who created them. This allows for simple and effective security rules where a user can only access their own subcollection of projects. This model is highly scalable and secure for multi-user applications."
+    ]
   }
 }
