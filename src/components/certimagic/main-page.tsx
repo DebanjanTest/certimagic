@@ -154,141 +154,132 @@ export function MainPage() {
         return null;
     }
   };
+
+  const generateSingleCertificate = async (
+    templateImage: HTMLImageElement,
+    dataRow: Record<string, string>,
+    localFields: TextField[]
+  ): Promise<Blob | null> => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error("Could not get canvas context");
   
-  const drawCertificate = async (
-      canvas: HTMLCanvasElement,
-      templateImage: HTMLImageElement,
-      dataRow: Record<string, string>
-  ) => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error("Could not get canvas context");
-      
-      canvas.width = templateImage.width;
-      canvas.height = templateImage.height;
-
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(templateImage, 0, 0, canvas.width, canvas.height);
-
-      const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
-      await Promise.all(uniqueFonts.map(font => loadFont(font)));
-
-      for (const field of fields) {
-          const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
-          
-          ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
-          ctx.fillStyle = field.color;
-          ctx.textAlign = field.align;
-
-          let x = field.x;
-          if (field.align === 'center') x += field.width / 2;
-          if (field.align === 'right') x += field.width;
-
-          const words = text.split(' ');
-          let line = '';
-          let currentY = field.y + (field.fontSize * 0.25); // Baseline adjustment for better centering
-
-          for(let n = 0; n < words.length; n++) {
-            const testLine = line + words[n] + ' ';
-            const metrics = ctx.measureText(testLine);
-            const testWidth = metrics.width;
-            if (testWidth > field.width && n > 0) {
-              ctx.fillText(line, x, currentY);
-              line = words[n] + ' ';
-              currentY += field.fontSize * 1.2; // Use line height of 1.2
-            } else {
-              line = testLine;
-            }
-          }
+    canvas.width = templateImage.width;
+    canvas.height = templateImage.height;
+  
+    // Preload all fonts used in the fields for this specific generation
+    const uniqueFonts = [...new Set(localFields.map(f => f.fontFamily))];
+    await Promise.all(uniqueFonts.map(font => loadFont(font)));
+  
+    ctx.drawImage(templateImage, 0, 0, canvas.width, canvas.height);
+  
+    for (const field of localFields) {
+      const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
+      ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
+      ctx.fillStyle = field.color;
+      ctx.textAlign = field.align;
+  
+      let x = field.x;
+      if (field.align === 'center') x += field.width / 2;
+      if (field.align === 'right') x += field.width;
+  
+      const words = text.split(' ');
+      let line = '';
+      let currentY = field.y + (field.fontSize * 0.25);
+  
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + ' ';
+        const metrics = ctx.measureText(testLine);
+        const testWidth = metrics.width;
+        if (testWidth > field.width && n > 0) {
           ctx.fillText(line, x, currentY);
+          line = words[n] + ' ';
+          currentY += field.fontSize * 1.2;
+        } else {
+          line = testLine;
+        }
       }
+      ctx.fillText(line, x, currentY);
+    }
+  
+    if (outputFormat === 'pdf') {
+      const pdf = new jsPDF({
+        orientation: templateImage.width > templateImage.height ? 'l' : 'p',
+        unit: 'px',
+        format: [templateImage.width, templateImage.height]
+      });
+      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, templateImage.width, templateImage.height);
+      return pdf.output('blob');
+    } else {
+      return new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.9));
+    }
   };
-
+  
   const handleGenerate = async () => {
     if (!template || csvData.length === 0) {
-        toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
-        return;
+      toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
+      return;
     }
+  
     setIsGenerating(true);
     setGenerationProgress(0);
-
+  
     const image = new window.Image();
     image.crossOrigin = "anonymous";
+  
     try {
-        await new Promise<void>((resolve, reject) => {
-            image.onload = () => resolve();
-            image.onerror = (err) => reject(new Error(`Failed to load template image. ${err.toString()}`));
-            image.src = template.url;
-        });
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = (err) => reject(new Error(`Failed to load template image. ${err.toString()}`));
+        image.src = template.url;
+      });
     } catch (e: any) {
-        toast({ variant: "destructive", title: "Image Load Error", description: e.message });
+      toast({ variant: "destructive", title: "Image Load Error", description: e.message });
+      setIsGenerating(false);
+      return;
+    }
+  
+    const total = csvData.length;
+    const generatedFiles: { name: string; blob: Blob }[] = [];
+  
+    // STAGE 1: Generate all certificate blobs sequentially
+    for (let i = 0; i < csvData.length; i++) {
+      const row = csvData[i];
+      try {
+        const blob = await generateSingleCertificate(image, row, fields);
+        if (blob) {
+          const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
+          generatedFiles.push({ name: fileName, blob });
+        }
+        setGenerationProgress(((i + 1) / total) * 100);
+      } catch (err: any) {
+        toast({ variant: "destructive", title: `Generation Error on row ${i+1}`, description: err.message });
         setIsGenerating(false);
         return;
+      }
     }
-
-    const total = csvData.length;
-    
-    try {
-        const certificatePromises = csvData.map((row, i) => {
-            return new Promise<{ name: string; blob: Blob }>(async (resolve, reject) => {
-                try {
-                    const canvas = document.createElement('canvas');
-                    await drawCertificate(canvas, image, row);
-
-                    const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
-                    
-                    let fileBlob: Blob | null = null;
-
-                    if (outputFormat === 'pdf') {
-                        const pdf = new jsPDF({ 
-                            orientation: template.width > template.height ? 'l' : 'p', 
-                            unit: 'px', 
-                            format: [template.width, template.height] 
-                        });
-                        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
-                        fileBlob = pdf.output('blob');
-                    } else {
-                        fileBlob = await new Promise(resolveBlob => canvas.toBlob(resolveBlob, `image/${outputFormat}`, 0.9));
-                    }
-
-                    if (fileBlob) {
-                        // Update progress after each successful generation
-                        setGenerationProgress(progress => progress + (1 / total) * 100);
-                        resolve({ name: fileName, blob: fileBlob });
-                    } else {
-                        reject(new Error(`Failed to generate blob for row ${i + 1}`));
-                    }
-                } catch(err) {
-                    reject(err);
-                }
-            });
-        });
-
-        const generatedFiles = await Promise.all(certificatePromises);
-
-        if (generatedFiles.length > 0) {
-            const zip = new JSZip();
-            for (const file of generatedFiles) {
-                zip.file(file.name, file.blob);
-            }
-
-            const zipBlob = await zip.generateAsync({ type: 'blob' });
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(zipBlob);
-            link.download = 'CertiMagic_Certificates.zip';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(link.href);
-            toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
-        } else {
-            toast({ variant: "destructive", title: "No Files Generated", description: "Could not generate any certificate files." });
-        }
-
-    } catch (e: any) {
-        toast({ variant: "destructive", title: "Generation Error", description: `An error occurred: ${e.message}` });
-    } finally {
-        setIsGenerating(false);
+  
+    // STAGE 2: Zip and download
+    if (generatedFiles.length > 0) {
+      const zip = new JSZip();
+      for (const file of generatedFiles) {
+        zip.file(file.name, file.blob);
+      }
+  
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(zipBlob);
+      link.download = 'CertiMagic_Certificates.zip';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(link.href);
+      toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
+    } else {
+      toast({ variant: "destructive", title: "No Files Generated", description: "Could not generate any certificate files." });
     }
+  
+    setIsGenerating(false);
   };
   
   const canGoToStep = (targetStep: Step): boolean => {
@@ -474,6 +465,8 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+    
+
     
 
     
