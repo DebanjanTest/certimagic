@@ -69,7 +69,6 @@ export function EditorCanvas({
     const field = fields.find(f => f.id === fieldId);
     if (field) {
         const rect = e.currentTarget.getBoundingClientRect();
-        const containerRect = containerRef.current!.getBoundingClientRect();
         setDragState({
             fieldId,
             offsetX: (e.clientX - rect.left) / scale,
@@ -95,38 +94,48 @@ export function EditorCanvas({
   const handleMouseUp = () => {
     setDragState(null);
   };
+  
+  const handleWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // If the click is on the background, not on a field
+    if (e.target === e.currentTarget) {
+      setActiveFieldId(null);
+    }
+  };
 
   return (
-    <Card className="flex items-center justify-center w-full h-full p-4 overflow-auto bg-muted/50" onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp}>
-        <div ref={containerRef} className="relative shadow-lg" onClick={handleCanvasClick} style={{ width: '100%', aspectRatio: `${templateDimensions.width} / ${templateDimensions.height}` }}>
+    <Card className="flex items-center justify-center w-full h-full p-4 overflow-auto bg-muted/50">
+        <div ref={containerRef} className="relative shadow-lg cursor-crosshair" onClick={handleCanvasClick} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp} style={{ width: '100%', aspectRatio: `${templateDimensions.width} / ${templateDimensions.height}` }}>
         <Image src={templateImage} alt="Certificate Template" layout="fill" objectFit="contain" />
 
-        {fields.map(field => {
-          const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
+        <div className="absolute inset-0" onClick={handleWrapperClick}>
+            {fields.map(field => {
+            const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
 
-          return (
-            <div
-              key={field.id}
-              className={cn(
-                "absolute p-1 border border-transparent cursor-move group",
-                { "border-dashed border-primary bg-primary/10": field.id === activeFieldId }
-              )}
-              style={{
-                left: field.x * scale,
-                top: field.y * scale,
-                width: field.width * scale,
-                fontFamily: field.fontFamily,
-                fontSize: field.fontSize * scale,
-                color: field.color,
-                textAlign: field.align,
-              }}
-              onMouseDown={e => handleMouseDown(e, field.id)}
-            >
-              {text}
-              {field.id === activeFieldId && <Hand className="absolute top-0 right-0 w-3 h-3 p-0.5 text-white transform translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" />}
-            </div>
-          );
-        })}
+            return (
+                <div
+                key={field.id}
+                className={cn(
+                    "absolute p-1 border border-transparent cursor-move group",
+                    { "border-dashed border-primary bg-primary/10": field.id === activeFieldId }
+                )}
+                style={{
+                    left: field.x * scale,
+                    top: field.y * scale,
+                    width: field.width * scale,
+                    fontFamily: field.fontFamily,
+                    fontSize: field.fontSize * scale,
+                    color: field.color,
+                    textAlign: field.align,
+                }}
+                onMouseDown={e => handleMouseDown(e, field.id)}
+                onClick={(e) => e.stopPropagation()} // Prevent canvas click when clicking a field
+                >
+                {text}
+                {field.id === activeFieldId && <Hand className="absolute top-0 right-0 w-3 h-3 p-0.5 text-white transform translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" />}
+                </div>
+            );
+            })}
+        </div>
       </div>
     </Card>
   );
