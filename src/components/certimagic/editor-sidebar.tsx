@@ -1,3 +1,4 @@
+
 "use client";
 
 import { availableFonts } from '@/lib/fonts';
@@ -9,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { ArrowLeft, ArrowRight, Palette, Trash2, Type } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Palette, Trash2, Type, PlusSquare } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
@@ -22,6 +23,7 @@ interface EditorSidebarProps {
   setPreviewIndex: Dispatch<SetStateAction<number>>;
   maxPreviewIndex: number;
   csvData: Record<string, string>[];
+  addField: () => void;
 }
 
 export function EditorSidebar({
@@ -32,7 +34,8 @@ export function EditorSidebar({
   previewIndex,
   setPreviewIndex,
   maxPreviewIndex,
-  csvData
+  csvData,
+  addField,
 }: EditorSidebarProps) {
   
   const handlePreviewChange = (direction: 'next' | 'prev') => {
@@ -50,6 +53,11 @@ export function EditorSidebar({
       </CardHeader>
       <ScrollArea className="flex-1">
         <CardContent className="h-full">
+            <div className="mb-4">
+                <Button onClick={addField} className="w-full">
+                    <PlusSquare className="mr-2 h-4 w-4" /> Add Text Field
+                </Button>
+            </div>
             <Accordion type="single" collapsible defaultValue="item-1" className="w-full">
             <AccordionItem value="item-1">
                 <AccordionTrigger className="text-lg font-semibold">
@@ -119,7 +127,7 @@ export function EditorSidebar({
                 ) : (
                     <div className="py-8 text-center text-muted-foreground">
                     <Type className="w-10 h-10 mx-auto mb-2" />
-                    <p>Click on the template to add a text field, or select an existing one to edit.</p>
+                    <p>Select a field to edit its properties, or add a new one.</p>
                     </div>
                 )}
                 </AccordionContent>
@@ -149,3 +157,5 @@ export function EditorSidebar({
     </Card>
   );
 }
+
+    

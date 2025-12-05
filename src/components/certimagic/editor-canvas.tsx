@@ -1,3 +1,4 @@
+
 "use client";
 
 import Image from 'next/image';
@@ -15,7 +16,6 @@ interface EditorCanvasProps {
   activeFieldId: string | null;
   setFields: Dispatch<SetStateAction<TextField[]>>;
   setActiveFieldId: Dispatch<SetStateAction<string | null>>;
-  addField: (x: number, y: number) => void;
   previewData: Record<string, string> | null;
   templateDimensions: { width: number; height: number };
 }
@@ -32,7 +32,6 @@ export function EditorCanvas({
   activeFieldId,
   setFields,
   setActiveFieldId,
-  addField,
   previewData,
   templateDimensions
 }: EditorCanvasProps) {
@@ -73,18 +72,7 @@ export function EditorCanvas({
       return;
     }
     
-    if (containerRef.current) {
-      const rect = containerRef.current.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / scale;
-      const y = (e.clientY - rect.top) / scale;
-      
-      if (x < 0 || y < 0 || x > templateDimensions.width || y > templateDimensions.height) {
-          toast({ variant: 'destructive', title: "Out of bounds", description: "Cannot add field outside the template."});
-          return;
-      }
-      
-      addField(x, y);
-    }
+    setActiveFieldId(null);
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>, fieldId: string) => {
@@ -153,7 +141,7 @@ export function EditorCanvas({
     <div className="w-full max-w-full mx-auto" >
       <div 
         ref={containerRef} 
-        className="relative w-full shadow-lg cursor-crosshair bg-background" 
+        className="relative w-full shadow-lg bg-background" 
         onClick={handleCanvasClick} 
         onMouseMove={handleMouseMove} 
         onMouseUp={handleMouseUp} 
@@ -201,3 +189,5 @@ export function EditorCanvas({
     </div>
   );
 }
+
+    

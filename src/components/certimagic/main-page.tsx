@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useCallback, useEffect } from 'react';
@@ -10,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowLeft, Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X, PlusSquare } from 'lucide-react';
 import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
@@ -83,21 +84,23 @@ export function MainPage() {
     }
   };
   
-  const addField = useCallback((x: number, y: number) => {
+  const addField = useCallback(() => {
+    if (!template) return;
     const newField: TextField = {
       id: `field-${Date.now()}`,
-      x, y,
+      x: template.width / 2 - 100, // Center horizontally
+      y: template.height / 2, // Center vertically
       width: 200,
-      placeholder: "New Field",
+      placeholder: "New Text Field",
       fontSize: 48,
       fontFamily: 'Inter',
       color: '#000000',
-      align: 'left',
+      align: 'center',
       mappedColumn: null
     };
     setFields(prev => [...prev, newField]);
     setActiveFieldId(newField.id);
-  }, []);
+  }, [template]);
 
   const updateField = useCallback((id: string, newProps: Partial<TextField>) => {
     if (newProps.fontFamily) {
@@ -141,8 +144,8 @@ export function MainPage() {
         if (!template) return null;
         return (
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 md:h-[calc(100vh-210px)]">
-            <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} addField={addField} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
-            <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} />
+            <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
+            <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} addField={addField} />
           </div>
         );
       case 4:
@@ -398,3 +401,5 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+
+    
