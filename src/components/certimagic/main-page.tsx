@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowLeft, Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Download, FileText, Image as ImageIcon, Sparkles, Upload, Wand2, X, PlusSquare } from 'lucide-react';
 import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
@@ -143,7 +143,7 @@ export function MainPage() {
       case 3:
         if (!template) return null;
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 md:h-[calc(100vh-210px)]">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 h-full md:h-[calc(100vh-220px)]">
             <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
             <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} addField={addField} />
           </div>
@@ -155,42 +155,42 @@ export function MainPage() {
     }
   };
   
-    const drawCertificate = async (
-        ctx: CanvasRenderingContext2D,
-        templateImage: HTMLImageElement,
-        dataRow: Record<string, string>
-    ) => {
-        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-        ctx.drawImage(templateImage, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  const drawCertificate = async (
+      ctx: CanvasRenderingContext2D,
+      templateImage: HTMLImageElement,
+      dataRow: Record<string, string>
+  ) => {
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.drawImage(templateImage, 0, 0, ctx.canvas.width, ctx.canvas.height);
 
-        for (const field of fields) {
-            const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
-            ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
-            ctx.fillStyle = field.color;
-            ctx.textAlign = field.align;
+      for (const field of fields) {
+          const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
+          ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
+          ctx.fillStyle = field.color;
+          ctx.textAlign = field.align;
 
-            let x = field.x;
-            if (field.align === 'center') x += field.width / 2;
-            if (field.align === 'right') x += field.width;
+          let x = field.x;
+          if (field.align === 'center') x += field.width / 2;
+          if (field.align === 'right') x += field.width;
 
-            const words = text.split(' ');
-            let line = '';
-            let currentY = field.y + (field.fontSize * 0.25); // Baseline adjustment
+          const words = text.split(' ');
+          let line = '';
+          let currentY = field.y + (field.fontSize * 0.25);
 
-            for (let n = 0; n < words.length; n++) {
-                const testLine = line + words[n] + ' ';
-                const metrics = ctx.measureText(testLine);
-                const testWidth = metrics.width;
-                if (testWidth > field.width && n > 0) {
-                    ctx.fillText(line, x, currentY);
-                    line = words[n] + ' ';
-                    currentY += field.fontSize * 1.2;
-                } else {
-                    line = testLine;
-                }
-            }
-            ctx.fillText(line, x, currentY);
-        }
+          for (let n = 0; n < words.length; n++) {
+              const testLine = line + words[n] + ' ';
+              const metrics = ctx.measureText(testLine);
+              const testWidth = metrics.width;
+              if (testWidth > field.width && n > 0) {
+                  ctx.fillText(line, x, currentY);
+                  line = words[n] + ' ';
+                  currentY += field.fontSize * 1.2;
+              } else {
+                  line = testLine;
+              }
+          }
+          ctx.fillText(line, x, currentY);
+      }
   };
 
   const handleGenerate = async () => {
@@ -223,7 +223,6 @@ export function MainPage() {
     const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
     await Promise.all(uniqueFonts.map(font => loadFont(font)));
 
-    // Create a canvas once to be reused
     const canvas = document.createElement('canvas');
     canvas.width = template.width;
     canvas.height = template.height;
@@ -235,10 +234,10 @@ export function MainPage() {
         return;
     }
 
-    for (let i = 0; i < total; i++) {
-        const row = csvData[i];
-        
-        // Draw the certificate for the current row
+    // Use a for...of loop to handle async operations correctly
+    let i = 0;
+    for (const row of csvData) {
+        // Await the drawing of each certificate
         await drawCertificate(ctx, image, row);
 
         const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
@@ -258,7 +257,8 @@ export function MainPage() {
                 zip.file(fileName, blob);
             }
         }
-        setGenerationProgress(((i + 1) / total) * 100);
+        i++;
+        setGenerationProgress((i / total) * 100);
     }
 
     try {
@@ -352,7 +352,7 @@ export function MainPage() {
         </div>
       </header>
 
-      <main className="flex-1 p-4 md:p-6">
+      <main className="flex-1 p-4 md:p-6 flex flex-col">
         <div className="w-full max-w-7xl mx-auto mb-6">
             <div className="flex items-center justify-center gap-4">
                 {step > 1 && step < 4 && <Button variant="outline" size="sm" onClick={() => setStep(prev => prev > 1 ? (prev - 1) as Step : 1)} disabled={isGenerating}><ArrowLeft className="w-4 h-4 mr-2"/>Back</Button>}
@@ -384,7 +384,7 @@ export function MainPage() {
             </div>
         </div>
 
-        <div className="w-full max-w-7xl mx-auto mt-12">
+        <div className="w-full max-w-7xl mx-auto mt-12 flex-1">
             {renderCurrentStep()}
         </div>
       </main>
@@ -461,6 +461,8 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+    
+
     
 
     
