@@ -163,10 +163,12 @@ export function MainPage() {
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       ctx.drawImage(templateImage, 0, 0, ctx.canvas.width, ctx.canvas.height);
 
+      // Pre-load all fonts for the current set of fields to be safe.
+      const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
+      await Promise.all(uniqueFonts.map(font => loadFont(font)));
+
       for (const field of fields) {
           const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
-          // Await font loading for each field to be safe, though loadFont is memoized
-          await loadFont(field.fontFamily);
           
           ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
           ctx.fillStyle = field.color;
@@ -178,7 +180,8 @@ export function MainPage() {
 
           const words = text.split(' ');
           let line = '';
-          let currentY = field.y + (field.fontSize * 0.25);
+          // Start drawing text from the top of the field, not the baseline.
+          let currentY = field.y + field.fontSize * 0.8; // Adjusted for better top alignment
 
           for (let n = 0; n < words.length; n++) {
               const testLine = line + words[n] + ' ';
@@ -198,8 +201,8 @@ export function MainPage() {
 
   const handleGenerate = async () => {
     if (!template || csvData.length === 0) {
-      toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
-      return;
+        toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
+        return;
     }
     setIsGenerating(true);
     setGenerationProgress(0);
@@ -211,9 +214,9 @@ export function MainPage() {
     const image = new window.Image();
     image.crossOrigin = "anonymous";
     try {
-        await new Promise((resolve, reject) => {
-            image.onload = resolve;
-            image.onerror = reject;
+        await new Promise<void>((resolve, reject) => {
+            image.onload = () => resolve();
+            image.onerror = (e) => reject(e);
             image.src = template.url;
         });
     } catch (e) {
@@ -221,53 +224,56 @@ export function MainPage() {
         setIsGenerating(false);
         return;
     }
-    
-    // Pre-load all unique fonts
-    const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
-    await Promise.all(uniqueFonts.map(font => loadFont(font)));
 
     const canvas = document.createElement('canvas');
     canvas.width = template.width;
     canvas.height = template.height;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-    if(!ctx) {
+    if (!ctx) {
         toast({ variant: "destructive", title: "Error", description: "Could not create canvas context." });
         setIsGenerating(false);
         return;
     }
-
-    // Use a for...of loop to handle async operations sequentially
-    let i = 0;
-    for (const row of csvData) {
-        // Await the drawing of each certificate
+    
+    // --- Sequential Generation Loop ---
+    for (let i = 0; i < csvData.length; i++) {
+        const row = csvData[i];
+        
+        // 1. Draw the certificate for the current row
         await drawCertificate(ctx, image, row);
 
+        // 2. Generate a unique filename
         const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
         
+        // 3. Generate the file content (Blob)
+        let fileContent: Blob | null = null;
         if (outputFormat === 'pdf') {
-          const pdf = new jsPDF({ 
-            orientation: template.width > template.height ? 'l' : 'p', 
-            unit: 'px', 
-            format: [template.width, template.height] 
-          });
-          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
-          const pdfBlob = pdf.output('blob');
-          zip.file(fileName, pdfBlob);
+            const pdf = new jsPDF({ 
+                orientation: template.width > template.height ? 'l' : 'p', 
+                unit: 'px', 
+                format: [template.width, template.height] 
+            });
+            pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
+            fileContent = pdf.output('blob');
         } else {
-           const blob: Blob | null = await new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`));
-            if(blob) {
-                zip.file(fileName, blob);
-            }
+            fileContent = await new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`));
         }
-        i++;
-        setGenerationProgress((i / total) * 100);
+
+        // 4. Add the generated file to the zip archive
+        if (fileContent) {
+            zip.file(fileName, fileContent);
+        }
+
+        // 5. Update progress
+        setGenerationProgress(((i + 1) / total) * 100);
     }
+    // --- End of Loop ---
 
     try {
-        const content = await zip.generateAsync({ type: 'blob' });
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
         const link = document.createElement('a');
-        link.href = URL.createObjectURL(content);
+        link.href = URL.createObjectURL(zipBlob);
         link.download = 'CertiMagic_Certificates.zip';
         document.body.appendChild(link);
         link.click();
@@ -275,7 +281,7 @@ export function MainPage() {
         URL.revokeObjectURL(link.href);
         toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
     } catch(e) {
-        toast({ variant: "destructive", title: "Error", description: "Could not generate zip file." });
+        toast({ variant: "destructive", title: "Error", description: `Could not generate zip file. ${e instanceof Error ? e.message : ''}` });
     } finally {
         setIsGenerating(false);
     }
@@ -464,10 +470,6 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
-    
-
-    
-
     
 
     
