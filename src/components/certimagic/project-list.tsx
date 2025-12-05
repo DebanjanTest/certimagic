@@ -7,14 +7,27 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { Project } from '@/lib/types';
 import { Download, FileText, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+
 
 interface ProjectListProps {
   projects: Project[];
   isLoading: boolean;
   reload: () => void;
+  onDelete?: (projectId: string) => void;
 }
 
-export function ProjectList({ projects, isLoading, reload }: ProjectListProps) {
+export function ProjectList({ projects, isLoading, reload, onDelete }: ProjectListProps) {
 
   const handleDownload = (project: Project) => {
     const link = document.createElement('a');
@@ -55,14 +68,37 @@ export function ProjectList({ projects, isLoading, reload }: ProjectListProps) {
                             <div>
                                 <p className="font-semibold">{project.name}</p>
                                 <p className="text-sm text-muted-foreground">
-                                    Created on: {project.createdAt?.toDate().toLocaleDateString()}
+                                    Created on: {project.createdAt?.toDate ? project.createdAt.toDate().toLocaleDateString() : 'Just now'}
                                 </p>
                             </div>
                         </div>
-                        <Button variant="secondary" size="sm" onClick={() => handleDownload(project)}>
-                            <Download className="mr-2 h-4 w-4"/>
-                            Download {project.format.toUpperCase()}
-                        </Button>
+                        <div className="flex items-center gap-2">
+                            <Button variant="secondary" size="sm" onClick={() => handleDownload(project)}>
+                                <Download className="mr-2 h-4 w-4"/>
+                                Download {project.format.toUpperCase()}
+                            </Button>
+                            {onDelete && (
+                                <AlertDialog>
+                                    <AlertDialogTrigger asChild>
+                                        <Button variant="destructive" size="sm">Delete</Button>
+                                    </AlertDialogTrigger>
+                                    <AlertDialogContent>
+                                        <AlertDialogHeader>
+                                        <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                                        <AlertDialogDescription>
+                                            This action cannot be undone. This will permanently delete your project.
+                                        </AlertDialogDescription>
+                                        </AlertDialogHeader>
+                                        <AlertDialogFooter>
+                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                        <AlertDialogAction onClick={() => onDelete(project.id)}>
+                                            Continue
+                                        </AlertDialogAction>
+                                        </AlertDialogFooter>
+                                    </AlertDialogContent>
+                                </AlertDialog>
+                            )}
+                        </div>
                     </div>
                 ))
             )}
@@ -87,5 +123,3 @@ function ProjectSkeleton() {
         </div>
     )
 }
-
-    

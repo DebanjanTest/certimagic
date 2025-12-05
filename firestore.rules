@@ -1,179 +1,31 @@
-/**
- * This ruleset enforces a strict user-ownership model for a certificate generation application.
- *
- * Core Philosophy:
- * The security model is built on the principle that users own and control their own data.
- * Access to any resource is granted only if the requesting user's UID matches the
- * user ID specified in the document path. There is no concept of public data or
- * shared access between users.
- *
- * Data Structure:
- * All application data, including user profiles, certificate templates, imported data,
- * field mappings, and generated certificates, is nested hierarchically under the
- * `/users/{userId}` path. This structure inherently links every piece of data to a specific owner.
- *
- * Key Security Decisions:
- * - Strict Path-Based Ownership: All rules rely on the `{userId}` wildcard in the path,
- *   making ownership checks fast and simple without needing to read document data.
- * - No User Listing: It is impossible to list or query the top-level `/users`
- *   collection, preventing enumeration of all application users.
- * - Relational Integrity: On document creation, rules enforce that any internal `userId`
- *   or `id` field matches the corresponding ID from the path, ensuring data consistency.
- * - Prototyping Flexibility: While authorization is strict, data shape and type
- *   validation are intentionally omitted to allow for rapid development and API changes.
- *   Only fields critical for authorization (like `userId`) are validated.
- *
- * Denormalization for Authorization:
- * The hierarchical data model (`/users/{userId}/...`) is a powerful form of
- * denormalization for authorization. The owner's ID is part of the path for every
- * document, eliminating the need for costly `get()` calls to parent documents to
- * verify ownership. This makes the rules highly performant and secure.
- *
- * Structural Segregation:
- * The design segregates each user's data into their own document tree. This pattern is
- * inherently secure for list operations, as a query for a user's subcollection
- * (e.g., `/users/abc/certificateTemplates`) can be safely authorized for user 'abc'
- * without risk of exposing data from other users.
- */
+
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ------------------------------------------------------------------------
-    // Helper Functions
-    // ------------------------------------------------------------------------
-
-    /**
-     * Checks if the user is authenticated.
-     */
+    // Helper function to check if a user is signed in.
     function isSignedIn() {
       return request.auth != null;
     }
 
-    /**
-     * Checks if the authenticated user's UID matches the given userId.
-     * This is the core function for verifying ownership.
-     */
+    // Helper function to verify that the requesting user is the owner of the data.
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    /**
-     * Verifies ownership for an existing document.
-     * CRITICAL: Used for all update and delete operations to prevent modifying
-     * or deleting non-existent data.
-     */
-    function isExistingOwner(userId) {
-      return isOwner(userId) && resource != null;
-    }
-
-    /**
-     * On create, ensures the new document's internal 'id' field matches the
-     * document ID, which is the user's UID in this context.
-     */
-    function isConsistentSelfIdOnCreate(userId) {
-      return request.resource.data.id == userId;
-    }
-
-    /**
-     * On update, ensures the internal 'id' field is immutable.
-     */
-    function isSelfIdImmutable() {
-      return request.resource.data.id == resource.data.id;
-    }
-    
-    /**
-     * On create, ensures a subcollection document's internal 'userId' field
-     * matches the owner's ID from the path.
-     */
-    function isConsistentUserIdOnCreate(userId) {
-      return request.resource.data.userId == userId;
-    }
-
-    /**
-     * On update, ensures the internal 'userId' field is immutable.
-     */
-    function isUserIdImmutable() {
-      return request.resource.data.userId == resource.data.userId;
-    }
-
-    // ------------------------------------------------------------------------
-    // Collection Rules
-    // ------------------------------------------------------------------------
-
-    /**
-     * @description Manages user profile documents.
-     * @path /users/{userId}
-     * @allow (create) A new user can create their own user document. `auth.uid: 'user_abc', path: /users/user_abc`
-     * @deny (list) No user, authenticated or not, can list all user documents.
-     * @principle Enforces self-creation and ownership. Prevents user enumeration.
-     */
+    // Rules for the 'users' collection
     match /users/{userId} {
-      allow get: if isOwner(userId);
-      allow list: if false;
-      allow create: if isOwner(userId) && isConsistentSelfIdOnCreate(userId);
-      allow update: if isExistingOwner(userId) && isSelfIdImmutable();
-      allow delete: if isExistingOwner(userId);
-    }
-
-    /**
-     * @description Manages certificate templates owned by a specific user.
-     * @path /users/{userId}/certificateTemplates/{certificateTemplateId}
-     * @allow (get, list, create, update, delete) A user can perform any operation on their own certificate templates. `auth.uid: 'user_abc', path: /users/user_abc/certificateTemplates/template_123`
-     * @deny (get) A user cannot access another user's templates. `auth.uid: 'user_xyz', path: /users/user_abc/certificateTemplates/template_123`
-     * @principle Restricts access to a user's own data tree using path-based ownership.
-     */
-    match /users/{userId}/certificateTemplates/{certificateTemplateId} {
-      allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
-      allow create: if isOwner(userId) && isConsistentUserIdOnCreate(userId);
-      allow update: if isExistingOwner(userId) && isUserIdImmutable();
-      allow delete: if isExistingOwner(userId);
-    }
-
-    /**
-     * @description Manages data imported from files (CSV, Excel) by a specific user.
-     * @path /users/{userId}/importedData/{importedDataId}
-     * @allow (get, list, create, update, delete) A user can perform any operation on their own imported data. `auth.uid: 'user_abc', path: /users/user_abc/importedData/data_123`
-     * @deny (list) A user cannot list another user's imported data. `auth.uid: 'user_xyz', path: /users/user_abc/importedData`
-     * @principle Restricts access to a user's own data tree using path-based ownership.
-     */
-    match /users/{userId}/importedData/{importedDataId} {
-      allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
-      allow create: if isOwner(userId) && isConsistentUserIdOnCreate(userId);
-      allow update: if isExistingOwner(userId) && isUserIdImmutable();
-      allow delete: if isExistingOwner(userId);
-    }
-
-    /**
-     * @description Manages field mappings created by a specific user.
-     * @path /users/{userId}/fieldMappings/{fieldMappingId}
-     * @allow (get, list, create, update, delete) A user can perform any operation on their own field mappings. `auth.uid: 'user_abc', path: /users/user_abc/fieldMappings/map_123`
-     * @deny (create) A user cannot create a field mapping for another user. `auth.uid: 'user_xyz', path: /users/user_abc/fieldMappings/map_123`
-     * @principle Restricts access to a user's own data tree using path-based ownership.
-     */
-    match /users/{userId}/fieldMappings/{fieldMappingId} {
-      allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
+      // A user can only access their own document.
+      allow read, update, delete: if isOwner(userId);
+      // A user can only create their own document.
       allow create: if isOwner(userId);
-      allow update: if isExistingOwner(userId);
-      allow delete: if isExistingOwner(userId);
-    }
 
-    /**
-     * @description Manages certificates generated by a specific user.
-     * @path /users/{userId}/generatedCertificates/{generatedCertificateId}
-     * @allow (get, list, create, update, delete) A user can perform any operation on their own generated certificates. `auth.uid: 'user_abc', path: /users/user_abc/generatedCertificates/cert_123`
-     * @deny (delete) A user cannot delete another user's certificate. `auth.uid: 'user_xyz', path: /users/user_abc/generatedCertificates/cert_123`
-     * @principle Restricts access to a user's own data tree using path-based ownership.
-     */
-    match /users/{userId}/generatedCertificates/{generatedCertificateId} {
-      allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
-      allow create: if isOwner(userId);
-      allow update: if isExistingOwner(userId);
-      allow delete: if isExistingOwner(userId);
+      // Rules for the 'projects' subcollection
+      match /projects/{projectId} {
+        // A user can perform any operation on their own projects.
+        allow read, list, create, update, delete: if isOwner(userId);
+      }
     }
   }
 }

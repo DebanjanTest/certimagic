@@ -21,9 +21,10 @@ import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { loadFont } from '@/lib/fonts';
 import { useAuth, useFirestore, useUser } from '@/firebase';
 import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { addDoc, collection, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, query, getDocs } from 'firebase/firestore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ProjectList } from './project-list';
+import JSZip from 'jszip';
 
 type Step = 1 | 2 | 3 | 4 | 5;
 
@@ -55,20 +56,20 @@ export function MainPage() {
   }, [])
   
   const fetchProjects = useCallback(async () => {
-    if (!user) {
+    if (!user || !firestore) {
       setProjects([]);
       return;
     };
     setIsLoadingProjects(true);
     try {
       const projectsRef = collection(firestore, `users/${user.uid}/projects`);
-      const q = query(projectsRef, where("userId", "==", user.uid));
+      const q = query(projectsRef);
       const querySnapshot = await getDocs(q);
       const userProjects = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Project));
-      setProjects(userProjects);
-    } catch (error) {
+      setProjects(userProjects.sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis()));
+    } catch (error: any) {
       console.error("Error fetching projects: ", error);
-      toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch your saved projects.' });
+      toast({ variant: 'destructive', title: 'Error', description: `Could not fetch your saved projects: ${error.message}` });
     }
     setIsLoadingProjects(false);
   }, [user, firestore, toast]);
@@ -80,10 +81,12 @@ export function MainPage() {
   }, [step, fetchProjects]);
 
   const handleLogin = async () => {
+    if (!auth) return;
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
       toast({ title: 'Success', description: 'You are now signed in.' });
+      setStep(1);
     } catch (error) {
       console.error("Authentication error: ", error);
       toast({ variant: 'destructive', title: 'Authentication Failed', description: 'Could not sign in with Google.' });
@@ -91,6 +94,7 @@ export function MainPage() {
   };
 
   const handleLogout = async () => {
+    if (!auth) return;
     try {
       await signOut(auth);
       toast({ title: 'Signed Out', description: 'You have been successfully signed out.' });
@@ -191,8 +195,9 @@ export function MainPage() {
   const generateSingleCertificate = useCallback(async (
     templateImage: HTMLImageElement,
     dataRow: Record<string, string>,
-    localFields: TextField[]
-  ): Promise<string | null> => {
+    localFields: TextField[],
+    format: 'png' | 'jpeg' | 'pdf'
+  ): Promise<Blob | null> => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error("Could not get canvas context");
@@ -234,22 +239,31 @@ export function MainPage() {
       ctx.fillText(line, x, currentY);
     }
   
-    if (outputFormat === 'pdf') {
-      const pdf = new jsPDF({
-        orientation: templateImage.width > templateImage.height ? 'l' : 'p',
-        unit: 'px',
-        format: [templateImage.width, templateImage.height]
-      });
-      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, templateImage.width, templateImage.height);
-      return pdf.output('datauristring');
+    if (format === 'pdf') {
+        const pdf = new jsPDF({
+            orientation: templateImage.width > templateImage.height ? 'l' : 'p',
+            unit: 'px',
+            format: [templateImage.width, templateImage.height]
+        });
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, templateImage.width, templateImage.height);
+        return pdf.output('blob');
     } else {
-      return canvas.toDataURL(`image/${outputFormat}`, 0.9);
+        return new Promise(resolve => canvas.toBlob(resolve, `image/${format}`, 0.9));
     }
-  }, [outputFormat]);
+  }, []);
+
+  const blobToDataURL = (blob: Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+    });
+  };
   
   const handleGenerateAndSave = async () => {
-    if (!template || csvData.length === 0) {
-      toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
+    if (!template || csvData.length === 0 || !firestore) {
+      toast({ variant: "destructive", title: "Missing data", description: "Template, CSV data, or database connection is missing." });
       return;
     }
     if (!user) {
@@ -271,8 +285,9 @@ export function MainPage() {
     for (let i = 0; i < total; i++) {
         const row = csvData[i];
         try {
-            const dataUrl = await generateSingleCertificate(image, row, fields);
-            if (dataUrl) {
+            const blob = await generateSingleCertificate(image, row, fields, outputFormat);
+            if (blob) {
+                const dataUrl = await blobToDataURL(blob);
                 const projectName = projectNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
                 
                 await addDoc(collection(firestore, `users/${user.uid}/projects`), {
@@ -287,7 +302,6 @@ export function MainPage() {
             setGenerationProgress(((i + 1) / total) * 100);
         } catch (err: any) {
             toast({ variant: "destructive", title: `Error on row ${i+1}`, description: err.message });
-            // Continue with next item
         }
     }
     
@@ -308,15 +322,14 @@ export function MainPage() {
   }
 
   const handleStepClick = (targetStep: Step) => {
-    if (canGoToStep(targetStep)) {
+    if (canGoToStep(targetStep) && (user || targetStep === 1)) {
       setStep(targetStep);
+    } else if (!user && targetStep > 1) {
+        toast({ title: 'Authentication Required', description: 'Please sign in to proceed.'})
     }
   }
 
   const renderContent = () => {
-    if (!user && step > 1 && step < 5) {
-        return <AuthWall />;
-    }
     switch (step) {
       case 1:
         return <FileUploadStep title="Upload Certificate Template" description="Start by uploading your certificate design. PNG or JPG format." onFileSelect={handleTemplateUpload} accept="image/png, image/jpeg" icon={<ImageIcon className="w-12 h-12 text-muted-foreground" />} exampleImage={placeholderImage?.imageUrl} />;
@@ -369,7 +382,7 @@ export function MainPage() {
                     <p className="text-sm text-center text-muted-foreground">{Math.round(generationProgress)}% Complete</p>
                 </div>
             ) : (
-                <Button onClick={handleGenerateAndSave} className="w-full" size="lg" disabled={isGenerating}>
+                <Button onClick={handleGenerateAndSave} className="w-full" size="lg" disabled={isGenerating || !user}>
                     <Sparkles className="w-5 h-5 mr-2" />
                     Generate & Save {csvData.length} Certificates
                 </Button>
@@ -413,9 +426,9 @@ export function MainPage() {
            {user && <TabsList className="grid w-full grid-cols-1 mb-6">
              <TabsTrigger value="5" disabled={!canGoToStep(5)}>My Projects</TabsTrigger>
             </TabsList>}
-          <div className="mt-8 flex-1">
+          <TabsContent value={step.toString()} className="mt-8 flex-1">
             {renderContent()}
-          </div>
+          </TabsContent>
         </Tabs>
       </main>
     </div>
@@ -491,42 +504,3 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
-
-function AuthWall() {
-  const { user, loading } = useUser();
-  const auth = useAuth();
-  const { toast } = useToast();
-
-  const handleLogin = async () => {
-    const provider = new GoogleAuthProvider();
-    try {
-      await signInWithPopup(auth, provider);
-      toast({ title: 'Success', description: 'You are now signed in.' });
-    } catch (error) {
-      console.error("Authentication error: ", error);
-      toast({ variant: 'destructive', title: 'Authentication Failed', description: 'Could not sign in with Google.' });
-    }
-  };
-
-  if (loading) {
-    return <Card className="max-w-md mx-auto text-center p-8"><CardTitle>Loading...</CardTitle></Card>
-  }
-  
-  return (
-    <Card className="max-w-md mx-auto text-center p-8">
-      <CardHeader>
-        <CardTitle>Authentication Required</CardTitle>
-        <CardDescription>
-          Please sign in to continue. Saving and managing projects requires an account.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Button onClick={handleLogin} size="lg">
-          <LogIn className="mr-2 h-4 w-4" /> Sign in with Google
-        </Button>
-      </CardContent>
-    </Card>
-  )
-}
-
-    
