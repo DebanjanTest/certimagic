@@ -200,7 +200,33 @@ export function MainPage() {
             if(field.align === 'center') x += field.width / 2;
             if(field.align === 'right') x += field.width;
 
-            ctx.fillText(text, x, field.y + field.fontSize * 0.8);
+            // Simple text wrapping logic
+            const textMetrics = ctx.measureText(text);
+            const yPos = field.y + (field.fontSize * 0.3); // Adjusted Y for better vertical centering
+            
+            if (textMetrics.width > field.width && field.align !== 'center') {
+              // Manual wrapping for left/right align if text is too wide
+              // This is a simplified implementation.
+              const words = text.split(' ');
+              let line = '';
+              let currentY = yPos;
+              for(let n = 0; n < words.length; n++) {
+                const testLine = line + words[n] + ' ';
+                const metrics = ctx.measureText(testLine);
+                const testWidth = metrics.width;
+                if (testWidth > field.width && n > 0) {
+                  ctx.fillText(line, x, currentY);
+                  line = words[n] + ' ';
+                  currentY += field.fontSize; 
+                } else {
+                  line = testLine;
+                }
+              }
+              ctx.fillText(line, x, currentY);
+
+            } else {
+               ctx.fillText(text, x, yPos);
+            }
         }
 
         const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => row[key.trim()] || key) + `.${outputFormat}`;
@@ -227,6 +253,7 @@ export function MainPage() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(link.href);
       setIsGenerating(false);
       toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
     });
@@ -279,7 +306,7 @@ export function MainPage() {
                     <p className="text-sm text-center text-muted-foreground">{Math.round(generationProgress)}% Complete</p>
                 </div>
             ) : (
-                <Button onClick={handleGenerate} className="w-full" size="lg">
+                <Button onClick={handleGenerate} className="w-full" size="lg" disabled={isGenerating}>
                     <Sparkles className="w-5 h-5 mr-2" />
                     Generate {csvData.length} Certificates
                 </Button>
@@ -326,7 +353,7 @@ export function MainPage() {
                                     >
                                         {isCompleted ? <Wand2 className="w-5 h-5" /> : stepNumber}
                                     </button>
-                                    <div className="flex-1 h-1" style={{ backgroundColor: isCompleted ? 'hsl(var(--primary))' : 'hsl(var(--border))' }}></div>
+                                    <div className={`flex-1 h-1 ${index < 3 ? 'w-full' : ''}`} style={{ backgroundColor: isCompleted ? 'hsl(var(--primary))' : 'hsl(var(--border))' }}></div>
                                 </div>
                                 <span className="absolute top-12 text-center w-24 text-xs text-muted-foreground">{name}</span>
                             </li>
@@ -346,7 +373,7 @@ export function MainPage() {
 }
 
 
-function FileUploadStep({ title, description, onFileSelect, accept, icon, exampleImage }: { title: string; description: string; onFileSelect: (file: File) => void; accept: string; icon: React.ReactNode, exampleImage?: string }) {
+function FileUploadStep({ title, description, onFileSelect, accept, icon, exampleImage, onExampleSelect }: { title: string; description: string; onFileSelect: (file: File) => void; accept: string; icon: React.ReactNode, exampleImage?: string, onExampleSelect?: (url:string) => void }) {
   const [dragging, setDragging] = useState(false);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -389,17 +416,18 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
           </Button>
           <Input id="file-upload" type="file" className="hidden" onChange={handleFileChange} accept={accept} />
         </div>
-        {exampleImage && (
+        {exampleImage && onExampleSelect && (
           <div className="space-y-3">
             <p className="text-sm font-medium text-center text-muted-foreground">Or use an example template:</p>
-            <div className="overflow-hidden border rounded-lg shadow-sm group">
+            <button onClick={() => onExampleSelect(exampleImage)} className="w-full block overflow-hidden border rounded-lg shadow-sm group">
               <Image src={exampleImage} alt="Example template" width={1100} height={850} className="object-cover w-full transition-transform duration-300 group-hover:scale-105"/>
-            </div>
+            </button>
           </div>
         )}
       </CardContent>
     </Card>
   );
 }
+    
 
     

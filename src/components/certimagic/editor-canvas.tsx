@@ -131,7 +131,7 @@ export function EditorCanvas({
 
   if (!templateDimensions.width || !templateDimensions.height) {
     return (
-        <Card className="flex items-center justify-center w-full h-full p-2 sm:p-4 bg-muted/50">
+        <Card className="flex items-center justify-center w-full h-full min-h-[400px] p-2 sm:p-4 bg-muted/50">
             <div className="w-full aspect-video animate-pulse bg-muted rounded-lg"/>
         </Card>
     )
@@ -167,11 +167,14 @@ export function EditorCanvas({
                       width: field.width * scale,
                       fontFamily: `"${field.fontFamily}", sans-serif`,
                       fontSize: field.fontSize * scale,
-                      lineHeight: 1,
+                      lineHeight: 1.2,
                       color: field.color,
                       textAlign: field.align,
-                      whiteSpace: 'nowrap',
-                      transform: 'translateY(-50%)' // Center vertically on the y-coordinate
+                      // whiteSpace: 'nowrap',
+                      transform: 'translateY(-50%)', // Center vertically on the y-coordinate
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: field.align,
                   }}
                   onMouseDown={e => handleMouseDown(e, field.id)}
                   onClick={(e) => {
@@ -179,7 +182,7 @@ export function EditorCanvas({
                       setActiveFieldId(field.id);
                   }}
                 >
-                  {text}
+                  <span className="truncate w-full">{text}</span>
                   {field.id === activeFieldId && <Hand className="absolute top-0 right-0 w-3 h-3 p-0.5 text-white transform translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" />}
                 </div>
               );
@@ -189,5 +192,6 @@ export function EditorCanvas({
     </div>
   );
 }
+    
 
     
