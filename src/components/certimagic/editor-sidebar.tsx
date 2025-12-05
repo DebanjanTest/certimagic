@@ -68,10 +68,16 @@ export function EditorSidebar({
                     <div className="space-y-4 animate-fade-in">
                         <div className="space-y-2">
                             <Label htmlFor="mapped-column">Data Column</Label>
-                            <Select value={activeField.mappedColumn ?? ''} onValueChange={(val) => updateField(activeField.id, { mappedColumn: val })}>
+                            <Select 
+                              value={activeField.mappedColumn ?? '_none_'} 
+                              onValueChange={(val) => {
+                                const newValue = val === '_none_' ? null : val;
+                                updateField(activeField.id, { mappedColumn: newValue });
+                              }}
+                            >
                                 <SelectTrigger id="mapped-column"><SelectValue placeholder="Select a column" /></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="">-- None --</SelectItem>
+                                    <SelectItem value="_none_">-- None --</SelectItem>
                                     {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
                                 </SelectContent>
                             </Select>
@@ -157,5 +163,3 @@ export function EditorSidebar({
     </Card>
   );
 }
-
-    
