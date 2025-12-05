@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import type { TextField } from '@/lib/types';
 import { Logo } from '@/components/icons/logo';
@@ -19,6 +19,8 @@ import jsPDF from 'jspdf';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { loadFont } from '@/lib/fonts';
+import JSZip from 'jszip';
+
 
 type Step = "template" | "data" | "design" | "generate";
 
@@ -190,17 +192,7 @@ export function MainPage() {
         });
       }
   
-    if (outputFormat === 'pdf') {
-        const pdf = new jsPDF({
-            orientation: dimensions.width > dimensions.height ? 'l' : 'p',
-            unit: 'px',
-            format: [dimensions.width, dimensions.height]
-        });
-        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, dimensions.width, dimensions.height);
-        return pdf.output('blob');
-    } else {
-        return new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.95));
-    }
+    return new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat === 'pdf' ? 'png' : outputFormat}`, 0.95));
   }, [outputFormat]);
   
   const handleGenerateAndDownload = async () => {
@@ -208,37 +200,72 @@ export function MainPage() {
       toast({ variant: "destructive", title: "Missing data", description: "Template and CSV data are required." });
       return;
     }
-
+  
     setIsGenerating(true);
     setGenerationProgress(0);
     const total = csvData.length;
     let successCount = 0;
+  
+    if (outputFormat === 'pdf') {
+      const pdf = new jsPDF({
+        orientation: template.width > template.height ? 'l' : 'p',
+        unit: 'px',
+        format: [template.width, template.height]
+      });
 
-    for (let i = 0; i < csvData.length; i++) {
+      for (let i = 0; i < csvData.length; i++) {
         const row = csvData[i];
         try {
-            const blob = await generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height });
-            
-            if (blob) {
-                const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
-                
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `${fileName}.${outputFormat}`;
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                URL.revokeObjectURL(link.href);
-                
-                successCount++;
-            }
+          const blob = await generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height });
+          if (blob) {
+            const dataUrl = await new Promise<string>(r => {
+              const reader = new FileReader();
+              reader.onload = () => r(reader.result as string);
+              reader.readAsDataURL(blob);
+            });
+            if (i > 0) pdf.addPage();
+            pdf.addImage(dataUrl, 'PNG', 0, 0, template.width, template.height);
+            successCount++;
+          }
         } catch (err: any) {
-            console.error(`Failed to generate certificate for row ${i + 1}:`, err);
-            toast({ variant: "destructive", title: `Error on row ${i + 1}`, description: err.message });
+          console.error(`Failed to generate certificate for row ${i + 1}:`, err);
+          toast({ variant: "destructive", title: `Error on row ${i + 1}`, description: err.message });
         }
         setGenerationProgress(((i + 1) / total) * 100);
+      }
+      pdf.save('certificates.pdf');
+
+    } else {
+      const zip = new JSZip();
+      const promises = csvData.map(async (row, i) => {
+        try {
+          const blob = await generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height });
+          if (blob) {
+            const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
+            zip.file(`${fileName}.${outputFormat}`, blob);
+            successCount++;
+          }
+        } catch (err: any) {
+          console.error(`Failed to generate certificate for row ${i + 1}:`, err);
+          toast({ variant: "destructive", title: `Error on row ${i + 1}`, description: err.message });
+        }
+        setGenerationProgress(((i + 1) / total) * 100);
+      });
+
+      await Promise.all(promises);
+
+      if (successCount > 0) {
+        const zipBlob = await zip.generateAsync({ type: "blob" });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(zipBlob);
+        link.download = 'certificates.zip';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(link.href);
+      }
     }
-    
+  
     toast({ title: "Download Complete!", description: `${successCount} of ${total} certificates were processed for download.` });
     setIsGenerating(false);
   };
@@ -282,6 +309,7 @@ export function MainPage() {
             handleGenerateAndDownload={handleGenerateAndDownload}
             isGenerating={isGenerating}
             csvDataLength={csvData.length}
+            csvHeaders={csvHeaders}
         />;
       
       default:
@@ -387,28 +415,76 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
   );
 }
 
-function GenerationStep({ onBack, fileNameTemplate, setFileNameTemplate, outputFormat, setOutputFormat, handleGenerateAndDownload, isGenerating, csvDataLength }: { onBack: () => void; fileNameTemplate: string; setFileNameTemplate: (v: string) => void; outputFormat: 'png' | 'jpeg' | 'pdf'; setOutputFormat: (v: 'png' | 'jpeg' | 'pdf') => void; handleGenerateAndDownload: () => void; isGenerating: boolean; csvDataLength: number }) {
+function GenerationStep({ 
+    onBack, 
+    fileNameTemplate, 
+    setFileNameTemplate, 
+    outputFormat, 
+    setOutputFormat, 
+    handleGenerateAndDownload, 
+    isGenerating, 
+    csvDataLength,
+    csvHeaders
+}: { 
+    onBack: () => void; 
+    fileNameTemplate: string; 
+    setFileNameTemplate: (v: string) => void; 
+    outputFormat: 'png' | 'jpeg' | 'pdf'; 
+    setOutputFormat: (v: 'png' | 'jpeg' | 'pdf') => void; 
+    handleGenerateAndDownload: () => void; 
+    isGenerating: boolean; 
+    csvDataLength: number;
+    csvHeaders: string[];
+}) {
+    const nameInputRef = useRef<HTMLInputElement>(null);
+
+    const addVariable = (variable: string) => {
+        const input = nameInputRef.current;
+        if (!input) return;
+
+        const start = input.selectionStart ?? 0;
+        const end = input.selectionEnd ?? 0;
+        const value = input.value;
+        const newValue = `${value.substring(0, start)}{${variable}}${value.substring(end)}`;
+        
+        setFileNameTemplate(newValue);
+        
+        // Focus and set cursor position after the inserted variable
+        setTimeout(() => {
+            input.focus();
+            const newCursorPos = start + variable.length + 2;
+            input.setSelectionRange(newCursorPos, newCursorPos);
+        }, 0);
+    }
+    
     return (
     <Card className="max-w-2xl mx-auto animate-fade-in">
         <CardHeader className="relative">
             <Button variant="ghost" size="icon" className="absolute left-4 top-1/2 -translate-y-1/2" onClick={onBack}><ArrowLeft/></Button>
             <CardTitle className="flex items-center gap-2 justify-center"><Download className="w-6 h-6 text-primary"/>4. Finalize and Generate</CardTitle>
-            <CardDescription className="text-center">Configure the output settings and generate your certificates. Each certificate will be downloaded individually.</CardDescription>
+            <CardDescription className="text-center">Configure the output settings and generate your certificates. Files will be bundled in a single ZIP archive (or a multi-page PDF).</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
             <div className="space-y-2">
                 <Label htmlFor="fileName">File Naming Convention</Label>
-                <Input id="fileName" value={fileNameTemplate} onChange={e => setFileNameTemplate(e.target.value)} />
-                <p className="text-sm text-muted-foreground">Use column headers in curly braces, e.g., `{"{name}-certificate"}`.</p>
+                <Input id="fileName" ref={nameInputRef} value={fileNameTemplate} onChange={e => setFileNameTemplate(e.target.value)} disabled={outputFormat === 'pdf'} />
+                <p className="text-sm text-muted-foreground">Use column headers in curly braces, e.g., `{"{name}-certificate"}`. Disabled for PDF output.</p>
+                <div className="flex flex-wrap gap-2 pt-2">
+                    {csvHeaders.map(header => (
+                        <Button key={header} variant="outline" size="sm" onClick={() => addVariable(header)} disabled={outputFormat === 'pdf'}>
+                            {`{${header}}`}
+                        </Button>
+                    ))}
+                </div>
             </div>
             <div className="space-y-2">
                 <Label htmlFor="format">Output Format</Label>
                 <Select value={outputFormat} onValueChange={(v: 'png'|'jpeg'|'pdf') => setOutputFormat(v)}>
                     <SelectTrigger id="format"><SelectValue placeholder="Select format" /></SelectTrigger>
                     <SelectContent>
-                        <SelectItem value="png">PNG</SelectItem>
-                        <SelectItem value="jpeg">JPG</SelectItem>
-                        <SelectItem value="pdf">PDF</SelectItem>
+                        <SelectItem value="png">PNG (Zip)</SelectItem>
+                        <SelectItem value="jpeg">JPG (Zip)</SelectItem>
+                        <SelectItem value="pdf">PDF (Single file)</SelectItem>
                     </SelectContent>
                 </Select>
             </div>
