@@ -1,0 +1,277 @@
+{
+  "entities": {
+    "CertificateTemplate": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "CertificateTemplate",
+      "type": "object",
+      "description": "Represents a certificate template uploaded by a user.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the certificate template."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:N CertificateTemplate)"
+        },
+        "templateName": {
+          "type": "string",
+          "description": "Name of the certificate template."
+        },
+        "templateFileUrl": {
+          "type": "string",
+          "description": "URL of the uploaded certificate template image.",
+          "format": "uri"
+        },
+        "uploadDate": {
+          "type": "string",
+          "description": "Date and time when the template was uploaded.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "templateName",
+        "templateFileUrl",
+        "uploadDate"
+      ]
+    },
+    "ImportedData": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ImportedData",
+      "type": "object",
+      "description": "Represents data imported from a CSV or Excel file.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the imported data set."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:N ImportedData)"
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Name of the imported file."
+        },
+        "uploadDate": {
+          "type": "string",
+          "description": "Date and time when the data was imported.",
+          "format": "date-time"
+        },
+        "data": {
+          "type": "string",
+          "description": "Stringified representation of the imported data (e.g., JSON string)."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "fileName",
+        "uploadDate",
+        "data"
+      ]
+    },
+    "FieldMapping": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "FieldMapping",
+      "type": "object",
+      "description": "Represents the mapping between CSV columns and certificate fields.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the field mapping."
+        },
+        "importedDataId": {
+          "type": "string",
+          "description": "Reference to ImportedData. (Relationship: ImportedData 1:N FieldMapping)"
+        },
+        "certificateTemplateId": {
+          "type": "string",
+          "description": "Reference to CertificateTemplate. (Relationship: CertificateTemplate 1:N FieldMapping)"
+        },
+        "mappingData": {
+          "type": "string",
+          "description": "Stringified JSON representing the mapping of CSV columns to certificate fields."
+        }
+      },
+      "required": [
+        "id",
+        "importedDataId",
+        "certificateTemplateId",
+        "mappingData"
+      ]
+    },
+    "GeneratedCertificate": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "GeneratedCertificate",
+      "type": "object",
+      "description": "Represents a generated certificate.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the generated certificate."
+        },
+        "fieldMappingId": {
+          "type": "string",
+          "description": "Reference to FieldMapping. (Relationship: FieldMapping 1:N GeneratedCertificate)"
+        },
+        "certificateFileUrl": {
+          "type": "string",
+          "description": "URL where the generated certificate file is stored.",
+          "format": "uri"
+        },
+        "generationDate": {
+          "type": "string",
+          "description": "Date and time when the certificate was generated.",
+          "format": "date-time"
+        },
+        "format": {
+          "type": "string",
+          "description": "Format of the generated certificate (e.g., PDF, PNG, JPG)."
+        },
+        "certificateName": {
+          "type": "string",
+          "description": "Name of the generated certificate."
+        }
+      },
+      "required": [
+        "id",
+        "fieldMappingId",
+        "certificateFileUrl",
+        "generationDate",
+        "format",
+        "certificateName"
+      ]
+    },
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user of the application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address of the user.",
+          "format": "email"
+        }
+      },
+      "required": [
+        "id",
+        "email"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Collection to store user profiles.  This collection is primarily used for user identification and may store profile-related data. Authorization is based on user ID.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/certificateTemplates/{certificateTemplateId}",
+        "definition": {
+          "entityName": "CertificateTemplate",
+          "schema": {
+            "$ref": "#/backend/entities/CertificateTemplate"
+          },
+          "description": "Stores certificate templates uploaded by users. Each template is associated with a specific user. Authorization is based on the user ID in the path.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "certificateTemplateId",
+              "description": "The unique identifier for the certificate template."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/importedData/{importedDataId}",
+        "definition": {
+          "entityName": "ImportedData",
+          "schema": {
+            "$ref": "#/backend/entities/ImportedData"
+          },
+          "description": "Stores data imported by users from CSV or Excel files. Each dataset is associated with a specific user. Authorization is based on the user ID in the path.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "importedDataId",
+              "description": "The unique identifier for the imported data."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/fieldMappings/{fieldMappingId}",
+        "definition": {
+          "entityName": "FieldMapping",
+          "schema": {
+            "$ref": "#/backend/entities/FieldMapping"
+          },
+          "description": "Stores mappings between CSV columns and certificate fields, associated with a specific user. Authorization is based on the user ID in the path.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "fieldMappingId",
+              "description": "The unique identifier for the field mapping."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/generatedCertificates/{generatedCertificateId}",
+        "definition": {
+          "entityName": "GeneratedCertificate",
+          "schema": {
+            "$ref": "#/backend/entities/GeneratedCertificate"
+          },
+          "description": "Stores generated certificates, associated with a specific user. Authorization is based on the user ID in the path.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "generatedCertificateId",
+              "description": "The unique identifier for the generated certificate."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore data structure is designed to ensure authorization independence, clarity, and scalability. It utilizes path-based ownership for user-specific data and denormalization to avoid hierarchical `get()` calls in security rules.  The structure supports secure `list` operations (QAPs) by segregating data based on ownership and access control needs. Each collection maintains a homogeneous security posture. The use of hierarchical paths facilitates simple, robust security rules based on `request.auth.uid`. All documents within a collection share the same security requirements. Ownership of CertificateTemplates, ImportedData, FieldMappings, and GeneratedCertificates are all modeled using path-based ownership under the `/users/{userId}` collection."
+  }
+}
