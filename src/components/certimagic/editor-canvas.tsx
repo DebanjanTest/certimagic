@@ -7,6 +7,7 @@ import type { TextField } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Hand } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
 
 interface EditorCanvasProps {
   templateImage: string;
@@ -38,24 +39,35 @@ export function EditorCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [scale, setScale] = useState(1);
-  const [isMounted, setIsMounted] = useState(false);
+  const isDragging = useRef(false);
+  const { toast } = useToast();
 
   const updateScale = useCallback(() => {
     if (containerRef.current && templateDimensions.width > 0) {
-      const newScale = containerRef.current.offsetWidth / templateDimensions.width;
-      setScale(newScale);
+      const parentWidth = containerRef.current.offsetWidth;
+      if (parentWidth > 0) {
+        const newScale = parentWidth / templateDimensions.width;
+        setScale(newScale);
+      }
     }
   }, [templateDimensions.width]);
 
   useEffect(() => {
-    setIsMounted(true);
-    updateScale();
+    // A small delay to ensure container is rendered and has a width
+    const timer = setTimeout(updateScale, 50);
     window.addEventListener('resize', updateScale);
-    return () => window.removeEventListener('resize', updateScale);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', updateScale);
+    };
   }, [updateScale]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    // Check if the click is on the canvas itself, not on a field
+    if (isDragging.current) {
+        isDragging.current = false;
+        return;
+    }
+    
     const target = e.target as HTMLElement;
     if (target.closest('.draggable-field')) {
       return;
@@ -65,6 +77,12 @@ export function EditorCanvas({
       const rect = containerRef.current.getBoundingClientRect();
       const x = (e.clientX - rect.left) / scale;
       const y = (e.clientY - rect.top) / scale;
+      
+      if (x < 0 || y < 0 || x > templateDimensions.width || y > templateDimensions.height) {
+          toast({ variant: 'destructive', title: "Out of bounds", description: "Cannot add field outside the template."});
+          return;
+      }
+      
       addField(x, y);
     }
   };
@@ -73,75 +91,78 @@ export function EditorCanvas({
     e.stopPropagation();
     setActiveFieldId(fieldId);
     
-    const fieldElement = e.currentTarget;
-    const initialX = parseFloat(fieldElement.style.left || '0');
-    const initialY = parseFloat(fieldElement.style.top || '0');
+    const field = fields.find(f => f.id === fieldId);
+    if (!field) return;
 
     setDragState({
         fieldId,
-        offsetX: e.clientX - initialX,
-        offsetY: e.clientY - initialY,
+        offsetX: e.clientX,
+        offsetY: e.clientY,
     });
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (dragState && containerRef.current) {
         e.preventDefault();
-        const newX = e.clientX - dragState.offsetX;
-        const newY = e.clientY - dragState.offsetY;
+        isDragging.current = true;
+        const dx = e.clientX - dragState.offsetX;
+        const dy = e.clientY - dragState.offsetY;
 
         setFields(prev =>
             prev.map(f =>
-            f.id === dragState.fieldId ? { 
-                ...f, 
-                x: Math.round(newX / scale), 
-                y: Math.round(newY / scale) 
-            } : f
+                f.id === dragState.fieldId ? { 
+                    ...f, 
+                    x: Math.round(f.x + dx / scale), 
+                    y: Math.round(f.y + dy / scale) 
+                } : f
             )
         );
+
+        setDragState(prev => prev ? {...prev, offsetX: e.clientX, offsetY: e.clientY} : null);
     }
   };
 
   const handleMouseUp = () => {
+    if (isDragging.current) {
+      setTimeout(() => isDragging.current = false, 0);
+    }
     setDragState(null);
   };
   
   const handleWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (!target.closest('.draggable-field')) {
+    if (!target.closest('.draggable-field') && !isDragging.current) {
       setActiveFieldId(null);
     }
   };
   
   const canvasStyle = {
     width: '100%',
-    aspectRatio: templateDimensions.width && templateDimensions.height 
-        ? `${templateDimensions.width} / ${templateDimensions.height}` 
-        : '16/9'
+    paddingTop: `${(templateDimensions.height / templateDimensions.width) * 100}%`,
   }
 
-  if (!isMounted) {
+  if (!templateDimensions.width || !templateDimensions.height) {
     return (
-        <Card className="flex items-center justify-center w-full h-full p-4 overflow-auto bg-muted/50">
-            <div style={canvasStyle} />
+        <Card className="flex items-center justify-center w-full h-full p-2 sm:p-4 bg-muted/50">
+            <div className="w-full aspect-video animate-pulse bg-muted rounded-lg"/>
         </Card>
     )
   }
 
   return (
-    <Card className="flex items-center justify-center w-full h-full p-4 overflow-auto bg-muted/50">
+    <div className="w-full max-w-full mx-auto" >
       <div 
         ref={containerRef} 
-        className="relative shadow-lg cursor-crosshair" 
+        className="relative w-full shadow-lg cursor-crosshair bg-background" 
         onClick={handleCanvasClick} 
         onMouseMove={handleMouseMove} 
         onMouseUp={handleMouseUp} 
         onMouseLeave={handleMouseUp} 
         style={canvasStyle}
       >
-        <Image src={templateImage} alt="Certificate Template" fill={true} style={{objectFit: "contain"}} />
-
         <div className="absolute inset-0" onClick={handleWrapperClick}>
+            <Image src={templateImage} alt="Certificate Template" fill={true} style={{objectFit: "contain"}} priority />
+
             {fields.map(field => {
               const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
 
@@ -162,6 +183,7 @@ export function EditorCanvas({
                       color: field.color,
                       textAlign: field.align,
                       whiteSpace: 'nowrap',
+                      transform: 'translateY(-50%)' // Center vertically on the y-coordinate
                   }}
                   onMouseDown={e => handleMouseDown(e, field.id)}
                   onClick={(e) => {
@@ -176,6 +198,6 @@ export function EditorCanvas({
             })}
         </div>
       </div>
-    </Card>
+    </div>
   );
 }

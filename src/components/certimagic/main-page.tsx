@@ -140,7 +140,7 @@ export function MainPage() {
       case 3:
         if (!template) return null;
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 h-[calc(100vh-160px)]">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 md:h-[calc(100vh-210px)]">
             <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} addField={addField} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
             <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} />
           </div>
@@ -286,8 +286,8 @@ export function MainPage() {
   );
 
   return (
-    <div className="flex flex-col min-h-screen">
-      <header className="flex items-center justify-between p-4 border-b">
+    <div className="flex flex-col min-h-screen bg-muted/20">
+      <header className="flex items-center justify-between p-4 bg-background border-b">
         <div className="flex items-center gap-3">
           <Logo className="w-8 h-8 text-primary" />
           <h1 className="text-2xl font-bold tracking-tight font-headline">CertiMagic</h1>
@@ -303,10 +303,10 @@ export function MainPage() {
       </header>
 
       <main className="flex-1 p-4 md:p-6">
-        <div className="w-full max-w-6xl mx-auto mb-6">
-            <div className="flex items-center gap-4">
+        <div className="w-full max-w-7xl mx-auto mb-6">
+            <div className="flex items-center justify-center gap-4">
                 {step > 1 && step < 4 && <Button variant="outline" size="sm" onClick={() => setStep(prev => prev > 1 ? (prev - 1) as Step : 1)}><ArrowLeft className="w-4 h-4 mr-2"/>Back</Button>}
-                <ol className="flex items-center w-full">
+                <ol className="flex items-center w-full max-w-3xl">
                     {[ "Template", "Data", "Design", "Generate"].map((name, index) => {
                         const stepNumber = index + 1 as Step;
                         const isCompleted = step > stepNumber;
@@ -314,18 +314,18 @@ export function MainPage() {
                         const isClickable = canGoToStep(stepNumber);
 
                         return (
-                            <li key={name} className="relative flex w-full items-center text-sm font-medium text-primary after:content-[''] after:w-full after:h-1 after:border-b after:border-4 after:inline-block"
-                                style={{
-                                    ['--tw-border-opacity' as string]: isCompleted || isCurrent ? 1 : 0.2
-                                }}
-                            >
-                                <button
-                                  onClick={() => handleStepClick(stepNumber)}
-                                  disabled={!isClickable}
-                                  className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 transition-colors ${isCurrent ? 'bg-primary text-primary-foreground' : isCompleted ? 'bg-primary/80 text-primary-foreground' : 'bg-muted text-muted-foreground'} ${isClickable ? 'cursor-pointer' : 'cursor-not-allowed'}`}
-                                >
-                                    {isCompleted ? <Wand2 className="w-5 h-5" /> : stepNumber}
-                                </button>
+                             <li key={name} className="relative flex items-center justify-center w-full text-sm font-medium text-primary">
+                                <div className="flex items-center w-full">
+                                    <button
+                                      onClick={() => handleStepClick(stepNumber)}
+                                      disabled={!isClickable}
+                                      className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 transition-colors z-10 ${isCurrent ? 'bg-primary text-primary-foreground' : isCompleted ? 'bg-primary/80 text-primary-foreground' : 'bg-muted text-muted-foreground'} ${isClickable ? 'cursor-pointer hover:bg-primary/90' : 'cursor-not-allowed'}`}
+                                    >
+                                        {isCompleted ? <Wand2 className="w-5 h-5" /> : stepNumber}
+                                    </button>
+                                    <div className="flex-1 h-1" style={{ backgroundColor: isCompleted ? 'hsl(var(--primary))' : 'hsl(var(--border))' }}></div>
+                                </div>
+                                <span className="absolute top-12 text-center w-24 text-xs text-muted-foreground">{name}</span>
                             </li>
                         );
                     })}
@@ -334,7 +334,7 @@ export function MainPage() {
             </div>
         </div>
 
-        <div className="w-full max-w-6xl mx-auto">
+        <div className="w-full max-w-7xl mx-auto mt-12">
             {renderCurrentStep()}
         </div>
       </main>
@@ -363,31 +363,34 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
   
   return (
     <Card className="max-w-2xl mx-auto animate-fade-in">
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
+      <CardHeader className="text-center">
+        <CardTitle className="text-3xl">{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-6">
         <div 
-          className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-lg transition-colors ${dragging ? 'border-primary bg-accent/20' : ''}`}
+          className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-lg transition-colors ${dragging ? 'border-primary bg-primary/10' : 'border-border'}`}
           onDragEnter={() => setDragging(true)}
           onDragLeave={() => setDragging(false)}
           onDragOver={(e) => e.preventDefault()}
           onDrop={handleDrop}
         >
           {icon}
-          <p className="mt-4 font-semibold">Drag & drop your file here</p>
+          <p className="mt-4 font-semibold text-lg">Drag & drop your file here</p>
           <p className="text-sm text-muted-foreground">or</p>
-          <Button variant="outline" asChild>
-            <Label htmlFor="file-upload" className="cursor-pointer">Browse File</Label>
+          <Button variant="outline" asChild className="mt-2">
+            <Label htmlFor="file-upload" className="cursor-pointer">
+              <Upload className="w-4 h-4 mr-2" />
+              Browse File
+            </Label>
           </Button>
           <Input id="file-upload" type="file" className="hidden" onChange={handleFileChange} accept={accept} />
         </div>
         {exampleImage && (
-          <div className="space-y-2">
-            <p className="text-sm font-medium text-muted-foreground">Example:</p>
-            <div className="overflow-hidden border rounded-lg shadow-sm">
-              <Image src={exampleImage} alt="Example template" width={1100} height={850} className="object-cover w-full"/>
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-center text-muted-foreground">Or use an example template:</p>
+            <div className="overflow-hidden border rounded-lg shadow-sm group">
+              <Image src={exampleImage} alt="Example template" width={1100} height={850} className="object-cover w-full transition-transform duration-300 group-hover:scale-105"/>
             </div>
           </div>
         )}
