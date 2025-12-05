@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Download, FileText, Image as ImageIcon, Sparkles, Upload, X } from 'lucide-react';
+import { Download, FileText, Image as ImageIcon, Sparkles, Upload, X, ArrowLeft } from 'lucide-react';
 import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
@@ -20,7 +20,6 @@ import JSZip from 'jszip';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { loadFont } from '@/lib/fonts';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 type Step = "template" | "data" | "design" | "generate";
 
@@ -151,13 +150,13 @@ export function MainPage() {
       templateImage.src = templateUrl;
       await new Promise((resolve, reject) => {
           templateImage.onload = resolve;
-          templateImage.onerror = reject;
+          templateImage.onerror = (e) => reject(new Error('Failed to load template image.'));
       });
   
       ctx.drawImage(templateImage, 0, 0, canvas.width, canvas.height);
   
       for (const field of localFields) {
-        const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
+        const text = (field.mappedColumn && dataRow[field.mappedColumn]) || field.placeholder || '';
         ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
         ctx.fillStyle = field.color;
         ctx.textAlign = field.align;
@@ -165,33 +164,31 @@ export function MainPage() {
         let x = field.x;
         if (field.align === 'center') x += field.width / 2;
         if (field.align === 'right') x += field.width;
-    
+
         const words = text.split(' ');
         let line = '';
-        let currentY = field.y; // Start at the y-position
-    
-        const lines = [];
+        const lines: string[] = [];
+
         for (let n = 0; n < words.length; n++) {
-          const testLine = line + words[n] + ' ';
-          const metrics = ctx.measureText(testLine);
-          const testWidth = metrics.width;
-          if (testWidth > field.width && n > 0) {
-            lines.push(line.trim());
-            line = words[n] + ' ';
-          } else {
-            line = testLine;
-          }
+            const testLine = line + words[n] + ' ';
+            const metrics = ctx.measureText(testLine);
+            if (metrics.width > field.width && n > 0) {
+                lines.push(line.trim());
+                line = words[n] + ' ';
+            } else {
+                line = testLine;
+            }
         }
         lines.push(line.trim());
 
-        // Adjust starting Y to vertically center the text block
         const lineHeight = field.fontSize * 1.2;
-        const totalTextHeight = lines.length * lineHeight;
-        const startY = currentY + (field.fontSize / 2) - (totalTextHeight / 2);
+        const totalTextHeight = (lines.length -1) * lineHeight;
+        
+        let startY = field.y - totalTextHeight / 2;
 
-        for (let i = 0; i < lines.length; i++) {
-            ctx.fillText(lines[i], x, startY + (i * lineHeight));
-        }
+        lines.forEach((l, i) => {
+            ctx.fillText(l, x, startY + (i * lineHeight));
+        });
       }
   
     if (outputFormat === 'pdf') {
@@ -218,26 +215,34 @@ export function MainPage() {
     const zip = new JSZip();
     const total = csvData.length;
   
-    const generationPromises = csvData.map((row, i) => {
-      return generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height })
+    const generationPromises = csvData.map((row, i) => () =>
+      generateSingleCertificate(template.url, row, fields, { width: template.width, height: template.height })
         .then(blob => {
           if (blob) {
             const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-'));
-            zip.file(`${fileName}.${outputFormat}`, blob);
+            return { blob, fileName };
           }
-          setGenerationProgress(prev => prev + (1 / total) * 100);
-          return { status: 'fulfilled', row: i + 1 };
+          return null;
         })
         .catch(err => {
           console.error(`Failed to generate certificate for row ${i + 1}:`, err);
           toast({ variant: "destructive", title: `Error on row ${i + 1}`, description: err.message });
-          setGenerationProgress(prev => prev + (1 / total) * 100);
-          return { status: 'rejected', row: i + 1, reason: err.message };
-        });
-    });
+          return null;
+        })
+    );
+
+    let generatedFiles = 0;
+
+    for (const promiseFn of generationPromises) {
+        const result = await promiseFn();
+        if (result) {
+            zip.file(`${result.fileName}.${outputFormat}`, result.blob);
+        }
+        generatedFiles++;
+        setGenerationProgress((generatedFiles / total) * 100);
+    }
   
-    const results = await Promise.all(generationPromises);
-    const successCount = results.filter(r => r.status === 'fulfilled').length;
+    const successCount = Object.keys(zip.files).length;
   
     if (successCount > 0) {
       zip.generateAsync({ type: "blob" }).then(function (content) {
@@ -257,85 +262,51 @@ export function MainPage() {
     setIsGenerating(false);
   };
 
-  const canGoToStep = (targetStep: Step): boolean => {
-    if (isGenerating) return false;
-    switch(targetStep) {
-        case "template": return true;
-        case "data": return !!template;
-        case "design": return !!template && csvData.length > 0;
-        case "generate": return !!template && csvData.length > 0;
-        default: return false;
-    }
-  }
-
-  const handleStepClick = (targetStep: Step) => {
-    if (canGoToStep(targetStep)) {
-      setStep(targetStep);
-    } else {
-        toast({ title: 'Complete Previous Steps', description: 'Please complete the previous steps to continue.'});
-    }
-  }
-
   const renderContent = () => {
+    if (isGenerating) {
+        return <GenerationProgress total={csvData.length} progress={generationProgress} />;
+    }
+
     switch (step) {
       case "template":
-        return <FileUploadStep title="Upload Certificate Template" description="Start by uploading your certificate design. PNG or JPG format." onFileSelect={handleTemplateUpload} accept="image/png, image/jpeg" icon={<ImageIcon className="w-12 h-12 text-muted-foreground" />} exampleImage={placeholderImage?.imageUrl} />;
+        return <FileUploadStep title="1. Upload Certificate Template" description="Start by uploading your certificate design (PNG or JPG)." onFileSelect={handleTemplateUpload} accept="image/png, image/jpeg" icon={<ImageIcon className="w-12 h-12 text-muted-foreground" />} exampleImage={placeholderImage?.imageUrl} />;
+      
       case "data":
-        return <FileUploadStep title="Import Your Data" description="Upload a CSV file with the recipient data. The first row should contain headers." onFileSelect={handleCsvUpload} accept=".csv" icon={<FileText className="w-12 h-12 text-muted-foreground" />} />;
+        return <FileUploadStep title="2. Import Your Data" description="Upload a CSV file with recipient data. The first row must be headers." onFileSelect={handleCsvUpload} accept=".csv" icon={<FileText className="w-12 h-12 text-muted-foreground" />} onBack={() => setStep('template')} />;
+      
       case "design":
         if (!template) return null;
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 h-full md:h-[calc(100vh-220px)]">
-            <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
-            <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} addField={addField} />
-          </div>
+            <div className="animate-fade-in">
+                <div className="flex justify-between items-center mb-4">
+                    <Button variant="outline" onClick={() => setStep('data')}><ArrowLeft className="w-4 h-4 mr-2"/>Back</Button>
+                    <h2 className="text-2xl font-bold text-center">3. Design & Preview</h2>
+                    <Button onClick={() => setStep('generate')}>Generate<Sparkles className="w-4 h-4 ml-2"/></Button>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 h-full">
+                    <EditorCanvas templateImage={template.url} fields={fields} activeFieldId={activeFieldId} setFields={setFields} setActiveFieldId={setActiveFieldId} previewData={csvData[previewIndex]} templateDimensions={{width: template.width, height: template.height}} />
+                    <EditorSidebar activeField={activeField} csvHeaders={csvHeaders} updateField={updateField} deleteField={deleteField} previewIndex={previewIndex} setPreviewIndex={setPreviewIndex} maxPreviewIndex={csvData.length -1} csvData={csvData} addField={addField} />
+                </div>
+            </div>
         );
+      
       case "generate":
-        return <GenerationStep />;
+        return <GenerationStep 
+            onBack={() => setStep('design')}
+            fileNameTemplate={fileNameTemplate}
+            setFileNameTemplate={setFileNameTemplate}
+            outputFormat={outputFormat}
+            setOutputFormat={setOutputFormat}
+            handleGenerateAndDownload={handleGenerateAndDownload}
+            isGenerating={isGenerating}
+            csvDataLength={csvData.length}
+        />;
+      
       default:
         return null;
     }
   };
-
-  const GenerationStep = () => (
-    <Card className="max-w-2xl mx-auto animate-fade-in">
-        <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Download className="w-6 h-6 text-primary"/>Finalize and Generate</CardTitle>
-            <CardDescription>Configure the output settings and generate your certificates. All files will be bundled into a single zip file.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-            <div className="space-y-2">
-                <Label htmlFor="fileName">File Naming Convention</Label>
-                <Input id="fileName" value={fileNameTemplate} onChange={e => setFileNameTemplate(e.target.value)} />
-                <p className="text-sm text-muted-foreground">Use column headers in curly braces, e.g., `{"{name}-certificate"}`.</p>
-            </div>
-            <div className="space-y-2">
-                <Label htmlFor="format">Output Format</Label>
-                <Select value={outputFormat} onValueChange={(v: 'png'|'jpeg'|'pdf') => setOutputFormat(v)}>
-                    <SelectTrigger id="format"><SelectValue placeholder="Select format" /></SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="png">PNG</SelectItem>
-                        <SelectItem value="jpeg">JPG</SelectItem>
-                        <SelectItem value="pdf">PDF</SelectItem>
-                    </SelectContent>
-                </Select>
-            </div>
-            {isGenerating ? (
-                <div className="space-y-2">
-                    <Label>Generating...</Label>
-                    <Progress value={generationProgress} />
-                    <p className="text-sm text-center text-muted-foreground">{Math.round(generationProgress)}% Complete</p>
-                </div>
-            ) : (
-                <Button onClick={handleGenerateAndDownload} className="w-full" size="lg" disabled={isGenerating}>
-                    <Sparkles className="w-5 h-5 mr-2" />
-                    Generate & Download {csvData.length} Certificates
-                </Button>
-            )}
-        </CardContent>
-    </Card>
-  );
-
+  
   return (
     <div className="flex flex-col min-h-screen bg-muted/20">
       <header className="flex items-center justify-between p-4 bg-background border-b">
@@ -345,7 +316,7 @@ export function MainPage() {
         </div>
         <div className="flex items-center gap-4">
             {step !== "template" && !isGenerating && (
-                <Button variant="ghost" onClick={resetProject}>
+                <Button variant="outline" onClick={resetProject}>
                     <X className="w-4 h-4 mr-2" />
                     New Project
                 </Button>
@@ -353,28 +324,16 @@ export function MainPage() {
         </div>
       </header>
 
-      <main className="flex-1 p-4 md:p-6 flex flex-col">
+      <main className="flex-1 p-4 md:p-6">
         <div className="w-full max-w-7xl mx-auto">
-            <Tabs value={step} onValueChange={(v) => handleStepClick(v as Step)} className="flex flex-col">
-                <div className="flex justify-between items-center mb-6 flex-wrap gap-4">
-                    <TabsList>
-                        <TabsTrigger value="template" disabled={!canGoToStep("template")}>Template</TabsTrigger>
-                        <TabsTrigger value="data" disabled={!canGoToStep("data")}>Data</TabsTrigger>
-                        <TabsTrigger value="design" disabled={!canGoToStep("design")}>Design</TabsTrigger>
-                        <TabsTrigger value="generate" disabled={!canGoToStep("generate")}>Generate</TabsTrigger>
-                    </TabsList>
-                </div>
-                <TabsContent value={step} className="mt-8 flex-1">
-                    {renderContent()}
-                </TabsContent>
-            </Tabs>
+            {renderContent()}
         </div>
       </main>
     </div>
   );
 }
 
-function FileUploadStep({ title, description, onFileSelect, accept, icon, exampleImage }: { title: string; description: string; onFileSelect: (file: File) => void; accept: string; icon: React.ReactNode, exampleImage?: string }) {
+function FileUploadStep({ title, description, onFileSelect, accept, icon, exampleImage, onBack }: { title: string; description: string; onFileSelect: (file: File) => void; accept: string; icon: React.ReactNode, exampleImage?: string, onBack?: () => void }) {
   const [dragging, setDragging] = useState(false);
   const {toast} = useToast();
 
@@ -395,9 +354,10 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
   
   const handleExampleSelect = async (imageUrl: string) => {
     try {
-        const response = await fetch(imageUrl);
+        const response = await fetch(imageUrl, { headers: { 'Cache-Control': 'no-cache' } });
+        if (!response.ok) throw new Error(`Failed to fetch image: ${response.statusText}`);
         const blob = await response.blob();
-        const fileName = imageUrl.substring(imageUrl.lastIndexOf('/') + 1) || 'template.jpg';
+        const fileName = imageUrl.substring(imageUrl.lastIndexOf('/') + 1).split('?')[0] || 'template.jpg';
         const file = new File([blob], fileName, { type: blob.type });
         onFileSelect(file);
     } catch (error) {
@@ -408,7 +368,8 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
 
   return (
     <Card className="max-w-2xl mx-auto animate-fade-in">
-      <CardHeader className="text-center">
+      <CardHeader className="text-center relative">
+        {onBack && <Button variant="ghost" size="icon" className="absolute left-4 top-1/2 -translate-y-1/2" onClick={onBack}><ArrowLeft/></Button>}
         <CardTitle className="text-3xl">{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
@@ -443,6 +404,52 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
-    
 
-    
+function GenerationStep({ onBack, fileNameTemplate, setFileNameTemplate, outputFormat, setOutputFormat, handleGenerateAndDownload, isGenerating, csvDataLength }: { onBack: () => void; fileNameTemplate: string; setFileNameTemplate: (v: string) => void; outputFormat: 'png' | 'jpeg' | 'pdf'; setOutputFormat: (v: 'png' | 'jpeg' | 'pdf') => void; handleGenerateAndDownload: () => void; isGenerating: boolean; csvDataLength: number }) {
+    return (
+    <Card className="max-w-2xl mx-auto animate-fade-in">
+        <CardHeader className="relative">
+            <Button variant="ghost" size="icon" className="absolute left-4 top-1/2 -translate-y-1/2" onClick={onBack}><ArrowLeft/></Button>
+            <CardTitle className="flex items-center gap-2 justify-center"><Download className="w-6 h-6 text-primary"/>4. Finalize and Generate</CardTitle>
+            <CardDescription className="text-center">Configure the output settings and generate your certificates. All files will be bundled into a single zip file.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+            <div className="space-y-2">
+                <Label htmlFor="fileName">File Naming Convention</Label>
+                <Input id="fileName" value={fileNameTemplate} onChange={e => setFileNameTemplate(e.target.value)} />
+                <p className="text-sm text-muted-foreground">Use column headers in curly braces, e.g., `{"{name}-certificate"}`.</p>
+            </div>
+            <div className="space-y-2">
+                <Label htmlFor="format">Output Format</Label>
+                <Select value={outputFormat} onValueChange={(v: 'png'|'jpeg'|'pdf') => setOutputFormat(v)}>
+                    <SelectTrigger id="format"><SelectValue placeholder="Select format" /></SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="png">PNG</SelectItem>
+                        <SelectItem value="jpeg">JPG</SelectItem>
+                        <SelectItem value="pdf">PDF</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+            <Button onClick={handleGenerateAndDownload} className="w-full" size="lg" disabled={isGenerating}>
+                <Sparkles className="w-5 h-5 mr-2" />
+                Generate & Download {csvDataLength} Certificates
+            </Button>
+        </CardContent>
+    </Card>
+  );
+}
+
+function GenerationProgress({ total, progress }: { total: number, progress: number }) {
+    return (
+        <Card className="max-w-2xl mx-auto animate-fade-in">
+            <CardHeader>
+                <CardTitle className="text-center">Generating Certificates</CardTitle>
+                <CardDescription className="text-center">Please wait while we generate your files. This may take a moment.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+                <Progress value={progress} />
+                <p className="text-sm text-center text-muted-foreground">{Math.round(progress)}% Complete ({Math.round((progress / 100) * total)} of {total})</p>
+            </CardContent>
+        </Card>
+    );
+}

@@ -1,14 +1,12 @@
 
 "use client";
 
-import Image from 'next/image';
 import type { Dispatch, SetStateAction } from 'react';
 import { useRef, useState, useCallback, useEffect } from 'react';
 import type { TextField } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Hand } from 'lucide-react';
-import { useToast } from '@/hooks/use-toast';
 import { loadFont } from '@/lib/fonts';
 
 interface EditorCanvasProps {
@@ -37,11 +35,9 @@ export function EditorCanvas({
   templateDimensions
 }: EditorCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [scale, setScale] = useState(1);
   const isDragging = useRef(false);
-  const { toast } = useToast();
 
   const updateScale = useCallback(() => {
     if (containerRef.current && templateDimensions.width > 0) {
@@ -53,60 +49,6 @@ export function EditorCanvas({
     }
   }, [templateDimensions.width]);
   
-  const drawCanvas = useCallback(async () => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx || !templateImage) return;
-
-    canvas.width = templateDimensions.width;
-    canvas.height = templateDimensions.height;
-
-    const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
-    await Promise.all(uniqueFonts.map(font => loadFont(font)));
-    
-    const image = new window.Image();
-    image.crossOrigin = "anonymous";
-    image.onload = () => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(image, 0, 0);
-
-        fields.forEach(field => {
-            const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
-            ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
-            ctx.fillStyle = field.color;
-            ctx.textAlign = field.align;
-
-            let x = field.x;
-            if (field.align === 'center') x += field.width / 2;
-            if (field.align === 'right') x += field.width;
-            
-            // Consistent text rendering logic
-            const words = text.split(' ');
-            let line = '';
-            let currentY = field.y + (field.fontSize * 0.25); // Baseline adjustment for better centering
-
-            for(let n = 0; n < words.length; n++) {
-              const testLine = line + words[n] + ' ';
-              const metrics = ctx.measureText(testLine);
-              const testWidth = metrics.width;
-              if (testWidth > field.width && n > 0) {
-                ctx.fillText(line, x, currentY);
-                line = words[n] + ' ';
-                currentY += field.fontSize * 1.2; // Use line height of 1.2
-              } else {
-                line = testLine;
-              }
-            }
-            ctx.fillText(line, x, currentY);
-        });
-    };
-    image.src = templateImage;
-  }, [templateImage, fields, previewData, templateDimensions]);
-  
-  useEffect(() => {
-    drawCanvas();
-  }, [drawCanvas])
-
   useEffect(() => {
     const timer = setTimeout(updateScale, 50);
     window.addEventListener('resize', updateScale);
@@ -194,7 +136,7 @@ export function EditorCanvas({
     <div className="w-full max-w-full mx-auto" >
       <div 
         ref={containerRef} 
-        className="relative w-full shadow-lg bg-background" 
+        className="relative w-full shadow-lg bg-background rounded-lg overflow-hidden" 
         onClick={handleCanvasClick} 
         onMouseMove={handleMouseMove} 
         onMouseUp={handleMouseUp} 
@@ -202,7 +144,12 @@ export function EditorCanvas({
         style={canvasStyle}
       >
         <div className="absolute inset-0" onClick={handleWrapperClick}>
-            <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
+            <PreviewCanvas
+                templateImage={templateImage}
+                fields={fields}
+                previewData={previewData}
+                templateDimensions={templateDimensions}
+            />
             
             {fields.map(field => (
                 <div
@@ -215,7 +162,7 @@ export function EditorCanvas({
                       left: field.x * scale,
                       top: field.y * scale,
                       width: field.width * scale,
-                      height: field.fontSize * 1.5 * scale, // Approximate height
+                      height: (field.fontSize * 1.2 * 1.5) * scale, // Approximation for height
                       transform: 'translateY(-50%)',
                   }}
                   onMouseDown={e => handleMouseDown(e, field.id)}
@@ -232,4 +179,79 @@ export function EditorCanvas({
     </div>
   );
 }
-    
+
+interface PreviewCanvasProps {
+    templateImage: string;
+    fields: TextField[];
+    previewData: Record<string, string> | null;
+    templateDimensions: { width: number; height: number };
+}
+
+function PreviewCanvas({ templateImage, fields, previewData, templateDimensions }: PreviewCanvasProps) {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+
+    const drawCanvas = useCallback(async () => {
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (!canvas || !ctx || !templateImage) return;
+
+        canvas.width = templateDimensions.width;
+        canvas.height = templateDimensions.height;
+
+        const uniqueFonts = [...new Set(fields.map(f => f.fontFamily))];
+        await Promise.all(uniqueFonts.map(font => loadFont(font)));
+        
+        const image = new window.Image();
+        image.crossOrigin = "anonymous";
+        image.onload = () => {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+            fields.forEach(field => {
+                const text = (previewData && field.mappedColumn ? previewData[field.mappedColumn] : field.placeholder) || '';
+                ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
+                ctx.fillStyle = field.color;
+                ctx.textAlign = field.align;
+
+                let x = field.x;
+                if (field.align === 'center') x += field.width / 2;
+                if (field.align === 'right') x += field.width;
+                
+                const words = text.split(' ');
+                let line = '';
+                const lines: string[] = [];
+
+                for (let n = 0; n < words.length; n++) {
+                    const testLine = line + words[n] + ' ';
+                    const metrics = ctx.measureText(testLine);
+                    if (metrics.width > field.width && n > 0) {
+                        lines.push(line.trim());
+                        line = words[n] + ' ';
+                    } else {
+                        line = testLine;
+                    }
+                }
+                lines.push(line.trim());
+
+                const lineHeight = field.fontSize * 1.2;
+                const totalTextHeight = (lines.length - 1) * lineHeight;
+                
+                let startY = field.y - totalTextHeight / 2;
+
+                lines.forEach((l, i) => {
+                    ctx.fillText(l, x, startY + (i * lineHeight));
+                });
+            });
+        };
+        image.onerror = () => {
+            console.error("Failed to load image for canvas preview.");
+        }
+        image.src = templateImage;
+      }, [templateImage, fields, previewData, templateDimensions]);
+      
+      useEffect(() => {
+        drawCanvas();
+      }, [drawCanvas])
+
+      return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />;
+}

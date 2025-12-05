@@ -19,35 +19,35 @@ export const availableFonts = [
 
 const loadedFonts = new Set<string>();
 
-// Function to load a font from Google Fonts
-export const loadFont = async (fontFamily: string) => {
-  if (loadedFonts.has(fontFamily) || !availableFonts.includes(fontFamily) || !isGoogleFont(fontFamily)) {
+const googleFonts = ['Inter', 'Playfair Display', 'Great Vibes', 'Montserrat', 'Roboto', 'Open Sans'];
+
+function isGoogleFont(fontFamily: string): boolean {
+    return googleFonts.includes(fontFamily);
+}
+
+export const loadFont = async (fontFamily: string): Promise<void> => {
+  if (loadedFonts.has(fontFamily) || !isGoogleFont(fontFamily)) {
     return;
   }
 
   try {
-    // FontFace API is more reliable for tracking loading status
-    const font = new FontFace(fontFamily, `url(https://fonts.gstatic.com/s/${fontFamily.toLowerCase().replace(/ /g, '')}/v15/memSYaGs126MiZpBA-UvWbX2vVnXBbObj2OVZyOOSr4BCsCjg.woff2)`);
-    await font.load();
-    document.fonts.add(font);
+    const fontFace = new FontFace(fontFamily, `url(https://fonts.googleapis.com/css2?family=${fontFamily.replace(/ /g, '+')}&display=swap)`);
+    await fontFace.load();
+    document.fonts.add(fontFace);
     loadedFonts.add(fontFamily);
-    console.log(`Font ${fontFamily} loaded`);
+    // console.log(`Font ${fontFamily} loaded successfully via FontFace API.`);
   } catch (e) {
-    // Fallback for browsers that might have issues
-    if (!document.querySelector(`style[data-font-family="${fontFamily}"]`)) {
+    console.warn(`Could not load font ${fontFamily} with FontFace API, falling back to CSS @import.`, e);
+    
+    // Fallback to <style> tag
+    if (!document.head.querySelector(`[data-font-name="${fontFamily}"]`)) {
         const style = document.createElement('style');
-        style.dataset.fontFamily = fontFamily;
-        style.textContent = `
-          @import url('https://fonts.googleapis.com/css2?family=${fontFamily.replace(/ /g, '+')}:wght@400;700&display=swap');
-        `;
+        style.dataset.fontName = fontFamily;
+        style.textContent = `@import url('https://fonts.googleapis.com/css2?family=${fontFamily.replace(/ /g, '+')}:wght@400;700&display=swap');`;
         document.head.appendChild(style);
-        loadedFonts.add(fontFamily);
     }
-    console.warn(`Could not load font ${fontFamily} with FontFace API, using CSS fallback.`, e);
+    
+    // Add to loaded fonts even on fallback to avoid re-adding the style tag
+    loadedFonts.add(fontFamily);
   }
 };
-
-function isGoogleFont(fontFamily: string) {
-    const googleFonts = ['Inter', 'Playfair Display', 'Great Vibes', 'Montserrat', 'Roboto', 'Open Sans'];
-    return googleFonts.includes(fontFamily);
-}
