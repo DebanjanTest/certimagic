@@ -45,7 +45,11 @@ export function MainPage() {
       img.onload = () => {
         setTemplate({ url, file, width: img.width, height: img.height });
         setStep(2);
+        URL.revokeObjectURL(url); // Clean up object URL
       };
+      img.onerror = () => {
+        toast({ variant: 'destructive', title: 'Invalid Image', description: 'Could not load the image file.' });
+      }
       img.src = url;
     } else {
       toast({ variant: 'destructive', title: 'Invalid File', description: 'Please upload a valid image file (PNG, JPG).' });
@@ -80,7 +84,7 @@ export function MainPage() {
       width: 200,
       text: `{{${csvHeaders[0] || 'text'}}}`,
       placeholder: "New Field",
-      fontSize: 24,
+      fontSize: 48,
       fontFamily: 'Inter',
       color: '#000000',
       align: 'left',
@@ -162,14 +166,28 @@ export function MainPage() {
     image.src = template.url;
     await new Promise(resolve => image.onload = resolve);
     
+    // Load all fonts
+    const fontFaces = await Promise.all(
+        fields.map(f => new FontFace(f.fontFamily, `url(https://fonts.gstatic.com/s/${f.fontFamily.toLowerCase().replace(/ /g, '')}/v1/google-font.woff2)`).load().catch(e => {
+            console.warn(`Could not load font ${f.fontFamily}`);
+            return null;
+        }))
+    );
+    fontFaces.forEach(ff => {
+        if (ff) {
+            (document.fonts as any).add(ff)
+        }
+    });
+
+
     for (let i = 0; i < total; i++) {
         const row = csvData[i];
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(image, 0, 0);
 
-        fields.forEach(field => {
+        for (const field of fields) {
             const text = field.mappedColumn ? row[field.mappedColumn] || '' : field.placeholder;
-            ctx.font = `${field.fontSize}px ${field.fontFamily}`;
+            ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
             ctx.fillStyle = field.color;
             ctx.textAlign = field.align;
 
@@ -177,8 +195,8 @@ export function MainPage() {
             if(field.align === 'center') x += field.width / 2;
             if(field.align === 'right') x += field.width;
 
-            ctx.fillText(text, x, field.y + field.fontSize);
-        });
+            ctx.fillText(text, x, field.y + field.fontSize * 0.8); // Adjusted Y for better baseline alignment
+        }
 
         const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => row[key.trim()] || key) + `.${outputFormat}`;
         

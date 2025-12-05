@@ -63,7 +63,8 @@ export function EditorSidebar({
                             <Select value={activeField.mappedColumn ?? ''} onValueChange={(val) => updateField(activeField.id, { mappedColumn: val })}>
                                 <SelectTrigger id="mapped-column"><SelectValue placeholder="Select a column" /></SelectTrigger>
                                 <SelectContent>
-                                {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
+                                    <SelectItem value="">-- None --</SelectItem>
+                                    {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
                                 </SelectContent>
                             </Select>
                         </div>

@@ -38,6 +38,7 @@ export function EditorCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [scale, setScale] = useState(1);
+  const [isMounted, setIsMounted] = useState(false);
 
   const updateScale = useCallback(() => {
     if (containerRef.current && templateDimensions.width > 0) {
@@ -47,19 +48,24 @@ export function EditorCanvas({
   }, [templateDimensions.width]);
 
   useEffect(() => {
+    setIsMounted(true);
     updateScale();
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
   }, [updateScale]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) {
-        if (containerRef.current) {
-            const rect = containerRef.current.getBoundingClientRect();
-            const x = (e.clientX - rect.left) / scale;
-            const y = (e.clientY - rect.top) / scale;
-            addField(x, y);
-        }
+    // Check if the click is on the canvas itself, not on a field
+    const target = e.target as HTMLElement;
+    if (target.closest('.draggable-field')) {
+      return;
+    }
+    
+    if (containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / scale;
+      const y = (e.clientY - rect.top) / scale;
+      addField(x, y);
     }
   };
 
@@ -69,25 +75,32 @@ export function EditorCanvas({
     const field = fields.find(f => f.id === fieldId);
     if (field) {
         const rect = e.currentTarget.getBoundingClientRect();
+        const elX = parseFloat(e.currentTarget.style.left);
+        const elY = parseFloat(e.currentTarget.style.top);
+
         setDragState({
             fieldId,
-            offsetX: (e.clientX - rect.left) / scale,
-            offsetY: (e.clientY - rect.top) / scale,
+            offsetX: e.clientX - elX,
+            offsetY: e.clientY - elY,
         });
     }
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (dragState && containerRef.current) {
-      const rect = containerRef.current.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / scale - dragState.offsetX;
-      const y = (e.clientY - rect.top) / scale - dragState.offsetY;
+        e.preventDefault();
+        const newX = e.clientX - dragState.offsetX;
+        const newY = e.clientY - dragState.offsetY;
 
-      setFields(prev =>
-        prev.map(f =>
-          f.id === dragState.fieldId ? { ...f, x: Math.round(x), y: Math.round(y) } : f
-        )
-      );
+        setFields(prev =>
+            prev.map(f =>
+            f.id === dragState.fieldId ? { 
+                ...f, 
+                x: Math.round(newX / scale), 
+                y: Math.round(newY / scale) 
+            } : f
+            )
+        );
     }
   };
 
@@ -96,44 +109,72 @@ export function EditorCanvas({
   };
   
   const handleWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    // If the click is on the background, not on a field
-    if (e.target === e.currentTarget) {
+    const target = e.target as HTMLElement;
+    if (!target.closest('.draggable-field')) {
       setActiveFieldId(null);
     }
   };
+  
+  const canvasStyle = {
+    width: '100%',
+    aspectRatio: templateDimensions.width && templateDimensions.height 
+        ? `${templateDimensions.width} / ${templateDimensions.height}` 
+        : '16/9'
+  }
+
+  if (!isMounted) {
+    return (
+        <Card className="flex items-center justify-center w-full h-full p-4 overflow-auto bg-muted/50">
+            <div style={canvasStyle} />
+        </Card>
+    )
+  }
 
   return (
     <Card className="flex items-center justify-center w-full h-full p-4 overflow-auto bg-muted/50">
-        <div ref={containerRef} className="relative shadow-lg cursor-crosshair" onClick={handleCanvasClick} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp} style={{ width: '100%', aspectRatio: `${templateDimensions.width} / ${templateDimensions.height}` }}>
-        <Image src={templateImage} alt="Certificate Template" layout="fill" objectFit="contain" />
+      <div 
+        ref={containerRef} 
+        className="relative shadow-lg cursor-crosshair" 
+        onClick={handleCanvasClick} 
+        onMouseMove={handleMouseMove} 
+        onMouseUp={handleMouseUp} 
+        onMouseLeave={handleMouseUp} 
+        style={canvasStyle}
+      >
+        <Image src={templateImage} alt="Certificate Template" fill={true} objectFit="contain" />
 
         <div className="absolute inset-0" onClick={handleWrapperClick}>
             {fields.map(field => {
-            const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
+              const text = previewData && field.mappedColumn ? previewData[field.mappedColumn] || '' : field.placeholder;
 
-            return (
+              return (
                 <div
-                key={field.id}
-                className={cn(
-                    "absolute p-1 border border-transparent cursor-move group",
-                    { "border-dashed border-primary bg-primary/10": field.id === activeFieldId }
-                )}
-                style={{
-                    left: field.x * scale,
-                    top: field.y * scale,
-                    width: field.width * scale,
-                    fontFamily: field.fontFamily,
-                    fontSize: field.fontSize * scale,
-                    color: field.color,
-                    textAlign: field.align,
-                }}
-                onMouseDown={e => handleMouseDown(e, field.id)}
-                onClick={(e) => e.stopPropagation()} // Prevent canvas click when clicking a field
+                  key={field.id}
+                  className={cn(
+                      "absolute p-1 border border-transparent cursor-move group draggable-field",
+                      { "border-dashed border-primary bg-primary/10": field.id === activeFieldId }
+                  )}
+                  style={{
+                      left: field.x * scale,
+                      top: field.y * scale,
+                      width: field.width * scale,
+                      fontFamily: `'${field.fontFamily}', sans-serif`,
+                      fontSize: field.fontSize * scale,
+                      lineHeight: 1,
+                      color: field.color,
+                      textAlign: field.align,
+                      whiteSpace: 'nowrap',
+                  }}
+                  onMouseDown={e => handleMouseDown(e, field.id)}
+                  onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveFieldId(field.id);
+                  }}
                 >
-                {text}
-                {field.id === activeFieldId && <Hand className="absolute top-0 right-0 w-3 h-3 p-0.5 text-white transform translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" />}
+                  {text}
+                  {field.id === activeFieldId && <Hand className="absolute top-0 right-0 w-3 h-3 p-0.5 text-white transform translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" />}
                 </div>
-            );
+              );
             })}
         </div>
       </div>
