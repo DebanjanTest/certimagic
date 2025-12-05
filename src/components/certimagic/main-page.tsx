@@ -199,30 +199,28 @@ export function MainPage() {
 
   const handleGenerate = async () => {
     if (!template || csvData.length === 0) {
-        toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
-        return;
+      toast({ variant: "destructive", title: "Missing data", description: "Template or CSV data is missing." });
+      return;
     }
     setIsGenerating(true);
     setGenerationProgress(0);
 
     const total = csvData.length;
-    
-    // --- Step 1: Load template image once ---
+
     const image = new window.Image();
     image.crossOrigin = "anonymous";
     try {
-        await new Promise<void>((resolve, reject) => {
-            image.onload = () => resolve();
-            image.onerror = () => reject(new Error("Failed to load template image."));
-            image.src = template.url;
-        });
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("Failed to load template image."));
+        image.src = template.url;
+      });
     } catch (e: any) {
-        toast({ variant: "destructive", title: "Error", description: e.message });
-        setIsGenerating(false);
-        return;
+      toast({ variant: "destructive", title: "Error", description: e.message });
+      setIsGenerating(false);
+      return;
     }
 
-    // --- Step 2: Create all certificate files in memory first ---
     const generatedFiles: { name: string; blob: Blob }[] = [];
     const canvas = document.createElement('canvas');
     canvas.width = template.width;
@@ -230,68 +228,68 @@ export function MainPage() {
     const ctx = canvas.getContext('2d');
 
     if (!ctx) {
-        toast({ variant: "destructive", title: "Error", description: "Could not create canvas context." });
-        setIsGenerating(false);
-        return;
+      toast({ variant: "destructive", title: "Error", description: "Could not create canvas context." });
+      setIsGenerating(false);
+      return;
     }
 
     try {
-        for (let i = 0; i < csvData.length; i++) {
-            const row = csvData[i];
-            
-            await drawCertificate(ctx, image, row);
-            
-            const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
-            
-            let fileBlob: Blob | null = null;
-            if (outputFormat === 'pdf') {
-                const pdf = new jsPDF({ 
-                    orientation: template.width > template.height ? 'l' : 'p', 
-                    unit: 'px', 
-                    format: [template.width, template.height] 
-                });
-                pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
-                fileBlob = pdf.output('blob');
-            } else {
-                fileBlob = await new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.9));
-            }
+      for (let i = 0; i < csvData.length; i++) {
+        const row = csvData[i];
+        
+        await drawCertificate(ctx, image, row);
+        
+        const fileName = fileNameTemplate.replace(/\{([^}]+)\}/g, (_, key) => String(row[key.trim()] || key).replace(/[/\\?%*:|"<>]/g, '-')) + `.${outputFormat}`;
+        
+        let fileBlob: Blob | null = null;
 
-            if (fileBlob) {
-                generatedFiles.push({ name: fileName, blob: fileBlob });
-            } else {
-                console.warn(`Failed to generate blob for row ${i}`);
-            }
-
-            setGenerationProgress(((i + 1) / total) * 100);
+        if (outputFormat === 'pdf') {
+          const pdf = new jsPDF({ 
+            orientation: template.width > template.height ? 'l' : 'p', 
+            unit: 'px', 
+            format: [template.width, template.height] 
+          });
+          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, template.width, template.height);
+          fileBlob = pdf.output('blob');
+        } else {
+          fileBlob = await new Promise(resolve => canvas.toBlob(resolve, `image/${outputFormat}`, 0.9));
         }
+
+        if (fileBlob) {
+          generatedFiles.push({ name: fileName, blob: fileBlob });
+        } else {
+          console.warn(`Failed to generate blob for row ${i}`);
+        }
+
+        setGenerationProgress(((i + 1) / total) * 100);
+      }
     } catch (e: any) {
-       toast({ variant: "destructive", title: "Generation Error", description: `An error occurred while creating certificate files. ${e.message}` });
-       setIsGenerating(false);
-       return;
+      toast({ variant: "destructive", title: "Generation Error", description: `An error occurred while creating certificate files. ${e.message}` });
+      setIsGenerating(false);
+      return;
     }
 
-    // --- Step 3: Zip all generated files and trigger download ---
     if (generatedFiles.length > 0) {
-        const zip = new JSZip();
-        for (const file of generatedFiles) {
-            zip.file(file.name, file.blob);
-        }
+      const zip = new JSZip();
+      for (const file of generatedFiles) {
+        zip.file(file.name, file.blob);
+      }
 
-        try {
-            const zipBlob = await zip.generateAsync({ type: 'blob' });
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(zipBlob);
-            link.download = 'CertiMagic_Certificates.zip';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(link.href);
-            toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
-        } catch (e: any) {
-            toast({ variant: "destructive", title: "Zip Error", description: `Could not generate zip file. ${e.message}` });
-        }
+      try {
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(zipBlob);
+        link.download = 'CertiMagic_Certificates.zip';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(link.href);
+        toast({ title: "Success!", description: `${total} certificates have been generated and downloaded.` });
+      } catch (e: any) {
+        toast({ variant: "destructive", title: "Zip Error", description: `Could not generate zip file. ${e.message}` });
+      }
     } else {
-        toast({ variant: "destructive", title: "No Files Generated", description: "Could not generate any certificate files to download." });
+      toast({ variant: "destructive", title: "No Files Generated", description: "Could not generate any certificate files to download." });
     }
 
     setIsGenerating(false);
@@ -413,6 +411,7 @@ export function MainPage() {
 
 function FileUploadStep({ title, description, onFileSelect, accept, icon, exampleImage }: { title: string; description: string; onFileSelect: (file: File) => void; accept: string; icon: React.ReactNode, exampleImage?: string }) {
   const [dragging, setDragging] = useState(false);
+  const {toast} = useToast();
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -479,6 +478,8 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+    
+
     
 
     
