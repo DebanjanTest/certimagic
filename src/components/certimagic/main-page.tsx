@@ -168,7 +168,7 @@ export function MainPage() {
     
         const words = text.split(' ');
         let line = '';
-        let currentY = field.y + (field.fontSize * 0.25);
+        let currentY = field.y; // Start at the y-position
     
         const lines = [];
         for (let n = 0; n < words.length; n++) {
@@ -176,22 +176,21 @@ export function MainPage() {
           const metrics = ctx.measureText(testLine);
           const testWidth = metrics.width;
           if (testWidth > field.width && n > 0) {
-            lines.push(line);
+            lines.push(line.trim());
             line = words[n] + ' ';
           } else {
             line = testLine;
           }
         }
-        lines.push(line);
+        lines.push(line.trim());
 
-        const totalTextHeight = lines.length * (field.fontSize * 1.2);
-        // We'll vertically center the block of text within its original 'y' position.
-        // This is a simplification; a better approach might be a vertical-align property.
-        const startY = currentY - (totalTextHeight / 2) + (field.fontSize * 0.7);
-
+        // Adjust starting Y to vertically center the text block
+        const lineHeight = field.fontSize * 1.2;
+        const totalTextHeight = lines.length * lineHeight;
+        const startY = currentY + (field.fontSize / 2) - (totalTextHeight / 2);
 
         for (let i = 0; i < lines.length; i++) {
-            ctx.fillText(lines[i].trim(), x, startY + (i * (field.fontSize * 1.2)));
+            ctx.fillText(lines[i], x, startY + (i * lineHeight));
         }
       }
   
@@ -229,11 +228,11 @@ export function MainPage() {
                 zip.file(`${fileName}.${outputFormat}`, blob);
                 successCount++;
             }
-            setGenerationProgress(((i + 1) / total) * 100);
         } catch (err: any) {
+            console.error(`Failed to generate certificate for row ${i + 1}:`, err);
             toast({ variant: "destructive", title: `Error on row ${i+1}`, description: err.message });
-            break; 
         }
+        setGenerationProgress(((i + 1) / total) * 100);
     }
     
     if (successCount > 0) {
@@ -245,8 +244,10 @@ export function MainPage() {
             link.click();
             document.body.removeChild(link);
             URL.revokeObjectURL(link.href);
-            toast({ title: "Download started!", description: `${successCount} certificates are being downloaded.` });
+            toast({ title: "Download started!", description: `${successCount} of ${total} certificates are being downloaded.` });
         });
+    } else {
+        toast({ variant: "destructive", title: "Generation Failed", description: "No certificates were generated. Please check the console for errors." });
     }
 
     setIsGenerating(false);
