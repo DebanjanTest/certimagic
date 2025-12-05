@@ -165,6 +165,9 @@ export function MainPage() {
 
       for (const field of fields) {
           const text = field.mappedColumn ? dataRow[field.mappedColumn] || '' : field.placeholder;
+          // Await font loading for each field to be safe, though loadFont is memoized
+          await loadFont(field.fontFamily);
+          
           ctx.font = `${field.fontSize}px "${field.fontFamily}"`;
           ctx.fillStyle = field.color;
           ctx.textAlign = field.align;
@@ -234,7 +237,7 @@ export function MainPage() {
         return;
     }
 
-    // Use a for...of loop to handle async operations correctly
+    // Use a for...of loop to handle async operations sequentially
     let i = 0;
     for (const row of csvData) {
         // Await the drawing of each certificate
@@ -461,6 +464,8 @@ function FileUploadStep({ title, description, onFileSelect, accept, icon, exampl
     </Card>
   );
 }
+    
+
     
 
     
