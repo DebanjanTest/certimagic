@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Download, FileText, Image as ImageIcon, Sparkles, Upload, X, LogIn, LogOut } from 'lucide-react';
+import { Download, FileText, Image as ImageIcon, Sparkles, Upload, X } from 'lucide-react';
 import Papa from 'papaparse';
 import { EditorCanvas } from './editor-canvas';
 import { EditorSidebar } from './editor-sidebar';
@@ -170,19 +170,29 @@ export function MainPage() {
         let line = '';
         let currentY = field.y + (field.fontSize * 0.25);
     
+        const lines = [];
         for (let n = 0; n < words.length; n++) {
           const testLine = line + words[n] + ' ';
           const metrics = ctx.measureText(testLine);
           const testWidth = metrics.width;
           if (testWidth > field.width && n > 0) {
-            ctx.fillText(line.trim(), x, currentY);
+            lines.push(line);
             line = words[n] + ' ';
-            currentY += field.fontSize * 1.2;
           } else {
             line = testLine;
           }
         }
-        ctx.fillText(line.trim(), x, currentY);
+        lines.push(line);
+
+        const totalTextHeight = lines.length * (field.fontSize * 1.2);
+        // We'll vertically center the block of text within its original 'y' position.
+        // This is a simplification; a better approach might be a vertical-align property.
+        const startY = currentY - (totalTextHeight / 2) + (field.fontSize * 0.7);
+
+
+        for (let i = 0; i < lines.length; i++) {
+            ctx.fillText(lines[i].trim(), x, startY + (i * (field.fontSize * 1.2)));
+        }
       }
   
     if (outputFormat === 'pdf') {
